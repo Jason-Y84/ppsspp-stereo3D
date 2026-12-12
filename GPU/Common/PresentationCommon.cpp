@@ -1339,11 +1339,22 @@ void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &co
 	// In auto mode (zoom == 0), round up to an integer zoom factor for the render size.
 	int zoom = g_Config.iInternalResolution;
 	if (zoom == 0 || firstSSAAFilterLevel >= 2) {
-		// auto mode, use the longest dimension
+		// Auto mode, use the longest dimension. In stereo each eye only gets half the output along one
+		// axis, and that half is what its picture has to fill: measuring the whole output picks a zoom
+		// twice too large, so every eye is rendered at four times the pixels it can show.
+		int outputWidth = PSP_CoreParameter().pixelWidth;
+		int outputHeight = PSP_CoreParameter().pixelHeight;
+		if (gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE)) {
+			if (g_Config.sStereoToMonoShader == "TopAndBottom") {
+				outputHeight /= 2;
+			} else {
+				outputWidth /= 2;
+			}
+		}
 		if (!config.InternalRotationIsPortrait()) {
-			zoom = (PSP_CoreParameter().pixelWidth + 479) / 480;
+			zoom = (outputWidth + 479) / 480;
 		} else {
-			zoom = (PSP_CoreParameter().pixelHeight + 479) / 480;
+			zoom = (outputHeight + 479) / 480;
 		}
 		if (firstSSAAFilterLevel >= 2)
 			zoom *= firstSSAAFilterLevel;
