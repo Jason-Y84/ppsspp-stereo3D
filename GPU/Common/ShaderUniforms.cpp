@@ -9,6 +9,7 @@
 #include "Common/Math/CrossSIMD.h"
 #include "Common/Math/lin/vec3.h"
 #include "Common/TimeUtil.h"
+#include "Common/Log.h"
 #include "Common/VR/PPSSPPVR.h"
 #include "Core/Config.h"
 #include "GPU/GPUState.h"
@@ -278,17 +279,21 @@ void VRUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr, uint64_t dirtyUniforms)
 }
 
 bool StereoUpdateUniforms(UB_VS_VR *vr) {
-	// Leave 2D and orthographic projection alone, like Dolphin does. The PSP stores matrices for
-	// row-vector multiplication, so projMatrix[11] is M[2][3], which perspective sets to -1.
+	// Leave 2D and orthographic projection alone, like Dolphin does. For a perspective projection both
+	// clip z and clip w depend on view z; an orthographic one puts the depth in w's place instead, and
+	// through mode has neither. Which slot holds which coefficient depends on how the game built the
+	// matrix (the PSP stores row-vector, a 4x4 built for OpenGL is transposed), so this looks for the
+	// two coefficients rather than assuming one arrangement.
 	const float *m = gstate.projMatrix;
 	float sep = 0.0f;
 	float conv = 0.0f;
-	if (m[11] < -0.5f) {
-		// z_ndc = m32 / w - m22, solved for the w of a depth fraction t in [-1, 1].
-		const float t = g_Config.fStereoConvergence * 2.0f - 1.0f;
-		const float denom = t + m[10];
-		if (fabsf(denom) > 1e-5f) {
-			conv = m[14] / denom;
+	if (fabsf(m[14]) > 1e-6f && fabsf(m[11]) > 1e-6f) {
+		// z_clip = z * m[10] + m[11], w = z * m[14]. Solving z_ndc = t for w gives the convergence
+		// plane's w, which is what the shader offsets against.
+		const float t = g_Config.fStereoConvergence / 2500.0f - 1.0f;
+		const float denom = t * m[14] - m[10];
+		if (fabsf(denom) > 1e-6f) {
+			conv = m[11] * m[14] / denom;
 			// The far plane can put w at (or past) infinity when the matrix is degenerate.
 			if (!(conv >= 0.0f)) {
 				conv = 0.0f;
@@ -301,6 +306,13 @@ bool StereoUpdateUniforms(UB_VS_VR *vr) {
 
 	if (vr->stereoX == sep && vr->stereoY == conv) {
 		return false;
+	}
+	// Logged on change only: without the projection's numbers there is no telling a matrix that isn't
+	// perspective from one whose coefficients sit in the other slots, and separation 0 means neither eye
+	// gets an offset at all.
+	if (vr->stereoX != sep) {
+		INFO_LOG(Log::G3D, "Stereo: separation %.4f, convergence plane w %.2f (proj %.4f %.4f %.4f)",
+			sep, conv, m[10], m[11], m[14]);
 	}
 	vr->stereoX = sep;
 	vr->stereoY = conv;

@@ -201,7 +201,7 @@ vec4 outPos = mul(u_proj, viewPos);
 1. 后端选 Vulkan（`multiViewSupported` 为 true 才会显示设置）。
 2. Graphics 设置 → “Stereoscopic 3D” → 打开 “Stereo rendering”。
 3. 输出模式在开发者选项的 “Stereo display shader”（`SideBySide` / `TopAndBottom` / `RedBlue`）。
-4. 分离度 0.02 约等于 4% 屏宽的总视差（对齐 Dolphin 默认）；会聚度 0.5 表示会聚面在深度中段。
+4. 分离度 0.02 约等于 4% 屏宽的总视差（对齐 Dolphin 默认）；会聚度 0–5000，2500 表示会聚面在深度中段。
 5. 想让菜单、OSD、触控按钮也进两眼（戴 AR 眼镜时调整分离/会聚）时，勾选同区域的
    “Stereo UI (one copy per eye)”。游戏输出到眼镜那块屏时，掌机上是普通菜单，眼镜里是每眼一份（见下文 M8）。
 
@@ -296,6 +296,25 @@ AYN 这类设备上被 `isExternalDisplayBlocked()` 隐藏，用户没有入口�
 而是给副屏那一趟 pass 加计时日志，用数字判断是填充率还是 vsync。
 
 M2 的公式落地为：`outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * (outPos.w - u_stereoY)`，
-`u_stereoX` 为每眼 NDC 分离度（换眼时取反），`u_stereoY` 为会聚面的 clip w，由
-`StereoUpdateUniforms()` 用 `gstate.projMatrix[10] / [14]` 反解（`w = M32 / (t + M22)`，
-`t = 2 * 收敛分数 - 1`）。`gstate.projMatrix[11]`（`M[2][3]`）不为 -1 时视为非透视投影，偏移为 0。
+`u_stereoX` 为每眼 NDC 分离度（换眼时取反），`u_stereoY` 为会聚面的 clip w。
+`StereoUpdateUniforms()` 反解它：由 `z_clip = z * m[10] + m[11]`、`w = z * m[14]`，
+解 `z_ndc = t` 得 `z = m[11] / (t * m[14] - m[10])`，会聚面 `w = z * m[14]`。
+
+**这里踩过的两个坑**（1.0.15 修）：
+
+- 早先写成 `w = m14 / (t + m10)`、并用 `m[11] < -0.5` 判透视。那套公式只在矩阵按 OpenGL 的列向量
+  布局存放时成立；PSP 的 GE 是行向量布局，4x4 里 `m[11]`/`m[14]` 的角色互换，于是判据常常不成立，
+  `u_stereoX` 恒为 0——菜单里怎么调分离度、会聚度都没有任何变化（默认值也一样，两眼看的是同一幅画面）。
+  现在只要求"z_clip 和 w 都与 z 有关"（`|m[11]|`、`|m[14]|` 非 0），并按上式反解，两种布局都成立。
+- 收敛度单位太窄（0..1、步长 0.01），很多游戏需要把会聚面推得很远。现在改成 0..5000（步长 1），
+  2500 等于原来的 0.5；分离度范围放宽到 0..0.1。
+
+`StereoUpdateUniforms()` 在值变化时打一行
+`Stereo: separation ..., convergence plane w ... (proj m10 m11 m14)`，用它确认设置有没有真的到 GPU。
+
+### 分离度和收敛度的存读
+
+分离度、收敛度、换眼、全宽都是 `CfgFlag::PER_GAME`，存在 `ppsspp.ini` 的 `[<游戏ID>]` 段里。
+游戏内暂停菜单打开的 Graphics 页（`PauseScreen` → `GameSettingsScreen(gamePath_)`，不带
+`editThenRestore`）直接改内存里的 `g_Config`，也就是这一个游戏的那份配置，退出时存回该游戏的段；
+下一个游戏读自己的段，互不影响。主菜单里的 Graphics 页改的是全局默认值，只对还没有自己段的新游戏起作用。

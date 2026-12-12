@@ -436,7 +436,8 @@ public:
 	bool bStereoRendering;
 	// Per-eye horizontal separation in NDC (screen fraction).
 	float fStereoSeparation;
-	// Convergence plane as a fraction of the depth range. 0 is the near plane, 1 the far plane.
+	// Convergence plane, 0 to 5000: 0 is the near plane, 5000 the far plane, 2500 the middle of the
+	// depth range. The wide scale is for games that need a value in the thousands to look right.
 	float fStereoConvergence;
 	bool bStereoSwapEyes;
 	// Lay the eyes out at full resolution in one frame (32:9 for side-by-side) rather than
