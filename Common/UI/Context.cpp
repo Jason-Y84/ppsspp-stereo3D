@@ -246,22 +246,37 @@ void UIContext::SetViewRect(const Bounds &rect) {
 	ActivateTopScissor();
 }
 
+void UIContext::SetOutputPixelSize(int width, int height) {
+	if (width == outputPixelWidth_ && height == outputPixelHeight_) {
+		return;
+	}
+	outputPixelWidth_ = width;
+	outputPixelHeight_ = height;
+	ActivateTopScissor();
+}
+
 void UIContext::ActivateTopScissor() {
+	// A secondary output can be a different size from the primary, and the scissor is in target pixels.
+	const int targetWidth = outputPixelWidth_ > 0 ? outputPixelWidth_ : g_display.pixel_xres;
+	const int targetHeight = outputPixelHeight_ > 0 ? outputPixelHeight_ : g_display.pixel_yres;
+	const float targetScaleX = outputPixelWidth_ > 0 && g_display.pixel_xres > 0 ? (float)outputPixelWidth_ / g_display.pixel_xres : 1.0f;
+	const float targetScaleY = outputPixelHeight_ > 0 && g_display.pixel_yres > 0 ? (float)outputPixelHeight_ / g_display.pixel_yres : 1.0f;
+
 	int vx1 = 0;
 	int vy1 = 0;
-	int vx2 = g_display.pixel_xres;
-	int vy2 = g_display.pixel_yres;
+	int vx2 = targetWidth;
+	int vy2 = targetHeight;
 	if (viewRect_.w > 0.0f && viewRect_.h > 0.0f) {
-		vx1 = (int)viewRect_.x;
-		vy1 = (int)viewRect_.y;
-		vx2 = vx1 + (int)viewRect_.w;
-		vy2 = vy1 + (int)viewRect_.h;
+		vx1 = (int)(viewRect_.x * targetScaleX);
+		vy1 = (int)(viewRect_.y * targetScaleY);
+		vx2 = vx1 + (int)(viewRect_.w * targetScaleX);
+		vy2 = vy1 + (int)(viewRect_.h * targetScaleY);
 	}
 
 	int x1, y1, x2, y2;
 	if (scissorStack_.size()) {
-		float scale_x = g_display.pixel_in_dps_x * viewScaleX_;
-		float scale_y = g_display.pixel_in_dps_y * viewScaleY_;
+		float scale_x = g_display.pixel_in_dps_x * viewScaleX_ * targetScaleX;
+		float scale_y = g_display.pixel_in_dps_y * viewScaleY_ * targetScaleY;
 		Bounds bounds = scissorStack_.back();
 		// Round each edge outwards, keeping any pixel the bounds touch (antialiased edges included).
 		// Rounding the size separately from the position can lose the last row or column.

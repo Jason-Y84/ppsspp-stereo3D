@@ -194,7 +194,7 @@ vec4 outPos = mul(u_proj, viewPos);
 | M5 效果链路与性能 | 部分完成 | 静态核查：所有游戏 VFB 都用 `GetFramebufferLayers()`；读回临时 FBO 为单层（`FramebufferManagerCommon.cpp:2864`），仅影响 CPU 读回。掉帧实测未做 |
 | M6 验证 | 部分完成 | `UnitTest.exe all` 通过（115 tests）；frametests 与真机待验证 |
 | M7 立体 UI | 完成 | `g_Config.bStereoUI`、`ScreenManager::BeginUIView/EndUIView`、`UIContext::SetViewRect`、`EmuScreen::renderUI`、`UIScreen::render`、触摸映射 |
-| M8 副屏 UI | 已回退，待查 | 副屏多画一遍 UI 会让眼镜端丢掉全宽 SBS，代码上没找到关联，先回退；保留"外接输出一律全宽"和 `CalculateStereoUIViews()` |
+| M8 副屏 UI | 完成 | 副屏在画完游戏后，把游戏屏之外的 UI 层按每眼一份再画一遍（全宽 SBS，scissor 与矩阵同挤）；菜单的蓝色背景由 `BackgroundScreen`、暂停菜单的蒙版由 `Screen::renderOutputOverlay()` 补上；游戏屏自己的触摸/OSD 不搬过去 |
 
 ### 启用方式
 
@@ -251,23 +251,34 @@ vec4 outPos = mul(u_proj, viewPos);
    手机上的尺寸。第一版在 clip 空间做挤压+平移（`ortho * squeeze * rot_matrix`），平移量的语义是 dp 而
    不是 clip，两眼不对称；现在改成 dp 空间的 `toEye * ortho`，两眼只差一个偏移。
 
-### 副屏上的 UI（M8，已回退）
+### 副屏上的 UI（M8）
 
-目标：戴眼镜时也能看到暂停菜单，好在游戏里调分离度。做法是副屏渲染循环在 `renderOutput()`（画游戏）之后
-再画一遍 UI（`Screen::renderOutputUI()`，`UIScreen` 复用 `render()`，对话框先铺一层主题背景色）。
+目标：戴眼镜时也能看到暂停菜单，好在游戏里调分离度。
 
-**回退原因**：真机上只要副屏也多画这一遍 UI，眼镜端就回到"每只眼缩成中间一条"的样子，全宽 SBS 拿不到；
-把这一遍去掉就恢复正常游戏画面。代码上没找到它与 `rc_`/`useStereo`/present 的关联——副屏的
-`CopyDisplayToOutput()` 在 UI 之前、用的是同一份 `rc_`——所以先整段回退，保留下面这条独立改进，等能用日志
-定位（"Stereo output:" 那一行在加 UI 前后有没有变化）再重做。现在菜单仍然只在掌机上显示。
+做法：`ScreenManager::Render()` 先把"要画的屏幕"（`layers`，栈顶在前，最后一个是背景屏）收一次，供主屏和副屏
+共用；副屏循环在 `renderOutput()`（画游戏）之后，把 `layers` 里除游戏屏之外的层再画一遍，每眼一份：把整块 dp
+空间的 UI 用 `toEye = translate(eye.x) * scale(1/eyes, 1)` 挤进左/右半边，和游戏画面的挤压方式一致，眼镜拉回后
+就是正常大小。立体没开时只画一份、不挤（`g_Config.bStereoRendering` 决定 1 还是 2 眼）。
 
-- **外接输出一律全宽**（保留）：`RunPostshaderPasses()` 里
+- **游戏屏自己的 UI 不画到副屏**：`EmuScreen` 的触摸按键、OSD 不该盖在眼镜里的游戏画面上。判定用
+  `renderRole() & CAN_BE_BACKGROUND`（游戏屏），**不能**用"最后一个 layer"——菜单状态下最后一个 layer 是
+  `BackgroundScreen`（就是那层蓝色动态背景），按位置跳过会把背景整层丢掉。
+- **scissor 必须跟矩阵一起挤**：`UIContext::ActivateTopScissor()` 的裁剪框由 `SetViewRect()` 算，所以每眼推
+  `toEye * ortho` 时必须同时 `SetViewRect(该眼那半幅, 主屏像素)`。只推矩阵、viewRect 留整幅，每个 `PushScissor`
+  （滚动视图、面板）的裁剪框 x 是几何的 2 倍：左眼丢掉菜单右侧、右眼丢掉左侧，看起来像"内容随机缺失"。
+  循环结束后要 `SetViewRect(Bounds())` 复位，否则主屏会被裁成半屏。
+- **暂停菜单的深蓝蒙版**：那层不是背景图，是 `EmuScreen::darken()`（`GetBackgroundColorWithAlpha()` 0.72 alpha）。
+  副屏上游戏画面来自 `renderOutput()`（只有 `CopyDisplayToOutput`），`render()` 又整个不调，所以蒙版要由新钩子
+  `Screen::renderOutputOverlay()` 在画完画面、画菜单层之前补上（`EmuScreen` 实现为调 `darken()`）。
+- **同一帧把同一批屏幕画两遍**：带内部平滑状态的动画（`MovingBackground`）每帧会被推进两次，看着略快；
+  其余状态（布局、视图）重复渲染是幂等的。
+- 之前 1.0.10 的失败归因是错的：那次"副屏一画 UI，眼镜就缩成中间一条"其实是 `Play on this screen` 把
+  `iExternalDisplay` 改成了 MIRROR（游戏没搬到副屏，眼镜只是系统镜像），和画不画 UI 无关。
+- **外接输出一律全宽**：`RunPostshaderPasses()` 里
   `fullWidthStereo = useStereo && (bStereoFullWidth || hasOutputOverride_)`。眼镜/电视这种输出，两半就是两只眼，
-  半幅里再压一个 16:9 只会让画面缩在眼睛中间；"全宽 SBS" 这个开关现在只决定掌机自己那份（它是逐游戏设置，
-  换游戏就没了，这也是"全宽失效"的一个来源）。`CalculateStereoUIViews()` 把主屏的眼矩形算法抽出来供两处共用。
-- **副屏不画 UI，主屏在大屏上时 UI 只画一份**：`NativeApp.cpp` 的 `StereoscopicUIViews()` 在存在
-  `OutputRole::Game` 输出时直接返回 1。游戏已经在眼镜上时，掌机这块屏只剩菜单，菜单只在这里被看，
-  分成左右两半反而不能读；两眼各一份的立体 UI 只留给"镜像到眼镜"那种情形。
+  半幅里再压一个 16:9 只会让画面缩在眼睛中间；"全宽 SBS" 这个开关现在只决定掌机自己那份。
+- **主屏在大屏上时 UI 只画一份**：`NativeApp.cpp` 的 `StereoscopicUIViews()` 在存在 `OutputRole::Game` 输出时
+  直接返回 1。游戏已经在眼镜上时，掌机这块屏只剩菜单，分成左右两半反而不能读。
 
 ### Play on this screen 与副屏选择器
 

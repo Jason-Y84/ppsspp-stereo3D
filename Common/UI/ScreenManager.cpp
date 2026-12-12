@@ -8,9 +8,11 @@
 #include "Common/Render/DrawBuffer.h"
 #include "Common/UI/Root.h"
 #include "Common/UI/View.h"
+#include "Common/UI/UI.h"
 #include "Common/UI/ScrollView.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/TimeUtil.h"
+#include "Core/Config.h"
 
 ScreenManager::~ScreenManager() {
 	shutdown();
@@ -316,63 +318,16 @@ ScreenRenderFlags ScreenManager::Render(std::function<void()> afterPreRender) {
 
 	afterPreRender();
 
-	// Secondary outputs. The topmost screen with something for one draws it, then the background screen.
-	UIContext *ui = getUIContext();
-	for (const Output &output : outputs_) {
-		Draw::Swapchain *swapchain = output.display.swapchain;
-		if (!swapchain) {
-			continue;
-		}
-		draw_->BindFramebufferAsRenderTarget(swapchain, {RPAction::CLEAR, RPAction::CLEAR, RPAction::CLEAR}, "Output");
-		int w, h;
-		draw_->GetFramebufferDimensions(swapchain, &w, &h);
-		// Only with a render target bound, since it sets the scissor. That's to the primary's size, so ours goes after.
-		ui->BeginFrame();
-		draw_->SetViewport(Draw::Viewport{0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f});
-		draw_->SetScissorRect(0, 0, w, h);
-
-		// UI drawn there gets the primary's DPI scale, over the whole output.
-		const float dpWidth = w * g_display.dpi_scale_x;
-		const float dpHeight = h * g_display.dpi_scale_y;
-		const Bounds primaryBounds = ui->GetBounds();
-		ui->SetBounds(Bounds(0, 0, dpWidth, dpHeight));
-		ui->Draw()->PushDrawMatrix(ComputeOrthoMatrix(dpWidth, dpHeight, draw_->GetDeviceCaps().coordConvention, false));
-		bool drawn = false;
-		for (auto iter = stack_.rbegin(); iter != stack_.rend(); ++iter) {
-			if (iter->screen->renderOutput(output.display)) {
-				drawn = true;
-				break;
-			}
-		}
-		if (!drawn && backgroundScreen_) {
-			backgroundScreen_->renderOutput(output.display);
-		}
-		ui->Flush();
-		ui->Draw()->PopDrawMatrix();
-		ui->SetBounds(primaryBounds);
-	}
-
-	// Now, start the final render pass. This is now the ONLY place where binding the backbuffer is allowed.
-	draw_->BindFramebufferAsRenderTarget(draw_->GetPrimarySwapchain(), {RPAction::CLEAR, RPAction::CLEAR, RPAction::CLEAR}, "BackBuffer");
-	getUIContext()->BeginFrame();
-
-	const Draw::Viewport viewport{0.0f, 0.0f, (float)g_display.pixel_xres, (float)g_display.pixel_yres, 0.0f, 1.0f};
-	draw_->SetViewport(viewport);
-	draw_->SetScissorRect(0, 0, g_display.pixel_xres, g_display.pixel_yres);
-	draw_->SetTargetSize(g_display.pixel_xres, g_display.pixel_yres);
-
+	// Collect the screens that draw, top first, so that both the backbuffer pass and the secondary
+	// outputs use one list. The last one pushed is the background screen, normally the game screen.
+	TinySet<Screen *, 6> layers;
+	Screen *foundBackgroundScreen = nullptr;
+	// The screen that can be background because it draws the game, which render() would draw again on an
+	// output. The other background screen (the menus' animated background) has to be rendered there.
+	bool backgroundIsGame = false;
 	if (!stack_.empty()) {
-		// Collect the screens to render
-		TinySet<Screen *, 6> layers;
-
-		// Start at the end, collect screens to form the transparency stack.
-		// Then we'll iterate them in reverse order.
-		// Note that we skip the overlay screen, we handle it separately.
-		// Additionally, we pick up a "background" screen. Normally it will be either
-		// the EmuScreen or the actual global background screen.
 		auto iter = stack_.end();
 		Screen *coveringScreen = nullptr;
-		Screen *foundBackgroundScreen = nullptr;
 		bool first = true;
 
 		do {
@@ -382,6 +337,7 @@ ScreenRenderFlags ScreenManager::Render(std::function<void()> afterPreRender) {
 				// There still might be a screen that wants to be background - generally the EmuScreen if present.
 				layers.push_back(iter->screen);
 				foundBackgroundScreen = iter->screen;
+				backgroundIsGame = true;
 			} else if (!coveringScreen) {
 				layers.push_back(iter->screen);
 			}
@@ -398,7 +354,130 @@ ScreenRenderFlags ScreenManager::Render(std::function<void()> afterPreRender) {
 			layers.push_back(backgroundScreen_);
 			foundBackgroundScreen = backgroundScreen_;
 		}
+	}
 
+	// Secondary outputs. The topmost screen with something for one draws it, then the background screen.
+	UIContext *ui = getUIContext();
+	for (const Output &output : outputs_) {
+		Draw::Swapchain *swapchain = output.display.swapchain;
+		if (!swapchain) {
+			continue;
+		}
+		draw_->BindFramebufferAsRenderTarget(swapchain, {RPAction::CLEAR, RPAction::CLEAR, RPAction::CLEAR}, "Output");
+		// The swapchain's own size, which is what the presentation draws into. The framebuffer query can
+		// answer with the primary's size instead, and every eye rectangle then becomes a fraction of the
+		// real output, which shows as a small menu squeezed into one corner.
+		const int w = (int)output.desc.width;
+		const int h = (int)output.desc.height;
+		int fbW, fbH;
+		draw_->GetFramebufferDimensions(swapchain, &fbW, &fbH);
+		INFO_LOG(Log::G3D, "Output %d UI: desc %dx%d, framebuffer %dx%d, primary %dx%d, dpi %.2fx%.2f, rotation %d",
+			output.display.id, w, h, fbW, fbH, g_display.pixel_xres, g_display.pixel_yres,
+			g_display.dpi_scale_x, g_display.dpi_scale_y, (int)g_display.rotation);
+		// Only with a render target bound, since it sets the scissor. That's to the primary's size, so ours goes after.
+		ui->BeginFrame();
+		ui->SetOutputPixelSize(w, h);
+		draw_->SetViewport(Draw::Viewport{0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f});
+		draw_->SetScissorRect(0, 0, w, h);
+
+		// Lay the UI out the way it is on the phone, in the phone's dps: dialogs are a fixed number of dps
+		// wide, so laying them out in the output's own dps (its pixels times the phone's dpi scale) made
+		// them a small fraction of the output. The viewport below does the scaling into each eye.
+		const float dpWidth = g_display.dp_xres;
+		const float dpHeight = g_display.dp_yres;
+		const Bounds primaryBounds = ui->GetBounds();
+		ui->SetBounds(Bounds(0, 0, dpWidth, dpHeight));
+		ui->Draw()->PushDrawMatrix(ComputeOrthoMatrix(dpWidth, dpHeight, draw_->GetDeviceCaps().coordConvention, false));
+		bool drawn = false;
+		Screen *pictureScreen = nullptr;
+		for (auto iter = stack_.rbegin(); iter != stack_.rend(); ++iter) {
+			if (iter->screen->renderOutput(output.display)) {
+				pictureScreen = iter->screen;
+				drawn = true;
+				break;
+			}
+		}
+		if (!drawn && backgroundScreen_) {
+			if (backgroundScreen_->renderOutput(output.display)) {
+				pictureScreen = backgroundScreen_;
+			}
+		}
+		ui->Flush();
+		ui_draw2d.Flush();
+
+		// Whatever covers the game (the pause menu, a dialog, the settings) goes here too. The viewport
+		// does the squeeze: the UI is laid out over the whole output and the GPU maps that into this
+		// eye's half, so the glasses put it back at the size it has on the phone. The game image
+		// underneath is the frame drawn above. The game screen's own UI stays on the phone: its touch
+		// controls and OSD have no place over the picture in the glasses.
+		// Only the game screen is left out: it has no menu content, and render() would draw the picture a
+		// second time. The menus' own background screen is one of the layers and has to be drawn, or the
+		// glasses show the menus over nothing but the game.
+		const int menuScreens = (int)layers.size() - (backgroundIsGame ? 1 : 0);
+		if (menuScreens > 0) {
+			// The game picture is only split into halves when stereo is rendering, so the menu follows it.
+			const int eyes = g_Config.bStereoRendering ? 2 : 1;
+			INFO_LOG(Log::G3D, "Output %d menu: %d screen(s), %d eye(s) in %dx%d, dp %.0fx%.0f",
+				output.display.id, menuScreens, eyes, w, h, dpWidth, dpHeight);
+			// Rendering the same screens twice in one frame must not share UI state: the second draw saw a
+			// different result from the first, which means the screens keep per-frame state. Each eye gets a
+			// fresh UI frame.
+			const float eyeWidthDp = dpWidth / eyes;
+			for (int eye = 0; eye < eyes; eye++) {
+				// A viewport set on this output doesn't reach the UI's draws, so the squeeze has to be in the
+				// matrix: lay the UI out as on the phone, then scale it to this eye's width and move it to its
+				// part of the output. translateAndScale puts the scale on the diagonal and the translation in
+				// the last row, which is scale-then-translate for these matrices.
+				Lin::Matrix4x4 toEye;
+				toEye.setIdentity();
+				if (eyes > 1) {
+					toEye.translateAndScale(Lin::Vec3(eye * eyeWidthDp, 0.0f, 0.0f), Lin::Vec3(1.0f / eyes, 1.0f, 1.0f));
+				}
+
+				ui->BeginFrame();
+				// The scissor is computed from this rect, in the primary's pixels, so it has to describe the
+				// same squeeze as the matrix above. Left at the whole output, every scissor a screen pushes
+				// (a scroll view, a panel) lands at twice the x the geometry does, and what it clips goes
+				// missing: the left eye lost the right of the menu, the right eye the left of it.
+				ui->SetViewRect(Bounds(eye * eyeWidthDp * g_display.pixel_in_dps_x, 0.0f,
+					eyeWidthDp * g_display.pixel_in_dps_x, (float)g_display.pixel_yres));
+				ui->SetOutputPixelSize(w, h);
+				ui->SetBounds(Bounds(0, 0, dpWidth, dpHeight));
+				ui->Draw()->PushDrawMatrix(toEye * ComputeOrthoMatrix(dpWidth, dpHeight, draw_->GetDeviceCaps().coordConvention, false));
+				// The game screen's veil over its own picture, which its render() draws on the phone. It has
+				// to be under the menu screens here, and inside this eye's matrix like everything else.
+				if (pictureScreen) {
+					pictureScreen->renderOutputOverlay(output.display);
+				}
+				for (int i = menuScreens - 1; i >= 0; i--) {
+					layers[i]->render(i == 0 ? ScreenRenderMode::TOP : ScreenRenderMode::BEHIND);
+				}
+				ui->Flush();
+				// The untextured buffer (backgrounds, panel fills, separators) is global and separate, and
+				// UIContext::Flush() doesn't touch it. Left queued, it's drawn later under another matrix.
+				ui_draw2d.Flush();
+				ui->Draw()->PopDrawMatrix();
+			}
+			// Back to the whole output. A view rect left at one eye would clip the phone to that half,
+			// since the main pass below starts from the state left here.
+			ui->SetViewRect(Bounds());
+			draw_->SetScissorRect(0, 0, w, h);
+		}
+		ui->Draw()->PopDrawMatrix();
+		ui->SetBounds(primaryBounds);
+	}
+
+	// Now, start the final render pass. This is now the ONLY place where binding the backbuffer is allowed.
+	draw_->BindFramebufferAsRenderTarget(draw_->GetPrimarySwapchain(), {RPAction::CLEAR, RPAction::CLEAR, RPAction::CLEAR}, "BackBuffer");
+	getUIContext()->BeginFrame();
+	getUIContext()->SetOutputPixelSize(0, 0);
+
+	const Draw::Viewport viewport{0.0f, 0.0f, (float)g_display.pixel_xres, (float)g_display.pixel_yres, 0.0f, 1.0f};
+	draw_->SetViewport(viewport);
+	draw_->SetScissorRect(0, 0, g_display.pixel_xres, g_display.pixel_yres);
+	draw_->SetTargetSize(g_display.pixel_xres, g_display.pixel_yres);
+
+	if (!stack_.empty()) {
 		// OK, now we iterate backwards over our little pile of collected screens.
 		for (int i = (int)layers.size() - 1; i >= 0; i--) {
 			ScreenRenderMode mode = ScreenRenderMode::DEFAULT;

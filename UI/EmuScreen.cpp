@@ -1959,6 +1959,14 @@ bool EmuScreen::renderOutput(const OutputDisplay &output) {
 	return true;
 }
 
+// The veil render() puts over the game behind a menu (the pause menu's blue). On an output the picture
+// came from renderOutput() instead, so the same veil has to be drawn separately, under the menu screens.
+void EmuScreen::renderOutputOverlay(const OutputDisplay &output) {
+	if (output.role == OutputRole::Game) {
+		darken();
+	}
+}
+
 ScreenRenderFlags EmuScreen::render(ScreenRenderMode mode) {
 	// Moved from update, because we want it to be possible for booting to happen even when the screen
 	// is in the background, like when choosing Reset from the pause menu.

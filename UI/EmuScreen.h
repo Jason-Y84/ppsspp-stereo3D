@@ -75,6 +75,7 @@ protected:
 	void focusChanged(ScreenFocusChange focusChange) override;
 	ScreenRenderFlags PreRender(ScreenRenderMode mode) override;
 	bool renderOutput(const OutputDisplay &output) override;
+	void renderOutputOverlay(const OutputDisplay &output) override;
 
 	// ControlListener implementations
 	void OnVKey(VirtKey virtualKeyCode, bool down) override;

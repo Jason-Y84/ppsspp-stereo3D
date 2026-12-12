@@ -120,6 +120,10 @@ public:
 	// The part of the output, in pixels, that the UI currently draws into. Empty for the whole output,
 	// which is the normal case. Stereoscopic output draws the UI once per eye, into a half each.
 	void SetViewRect(const Bounds &rect);
+	// The pixel size of the target being drawn into, when it isn't the primary output. Zero means the
+	// primary, which is the normal case. A secondary output (the glasses on Android) can be a different
+	// size, and the scissor it needs is in its own pixels.
+	void SetOutputPixelSize(int width, int height);
 	// reserveHiddenNavBar keeps out of where the navigation bar comes back on a swipe, even while it's hidden.
 	Bounds GetLayoutBounds(ViewLayoutMode layoutMode, bool immersiveMode, bool reserveHiddenNavBar = false) const;
 	Draw::DrawContext *GetDrawContext() const { return draw_; }
@@ -148,6 +152,9 @@ private:
 	// The view rect covers this much of the output, so the UI squeezed into it scales its scissor too.
 	float viewScaleX_ = 1.0f;
 	float viewScaleY_ = 1.0f;
+	// 0 means the primary output, whose size is in g_display.
+	int outputPixelWidth_ = 0;
+	int outputPixelHeight_ = 0;
 
 	bool useOverrideScreenFrame_ = false;
 	Bounds overrideScreenFrame_;

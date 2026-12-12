@@ -120,6 +120,9 @@ public:
 	// Draws this screen's content for a secondary output, whose swapchain is bound. Returns false if the
 	// screen has nothing for it. The topmost screen that returns true is the one shown.
 	virtual bool renderOutput(const OutputDisplay &output) { return false; }
+	// Drawn over that content on the same output, before the screens above it. The game screen darkens
+	// its picture here, the way its own render() does behind a menu on the phone's screen.
+	virtual void renderOutputOverlay(const OutputDisplay &output) {}
 	virtual void resized() {}
 	virtual void dialogFinished(const Screen *dialog, DialogResult result) {}
 	virtual void sendMessage(UIMessage message, const char *value) {}
