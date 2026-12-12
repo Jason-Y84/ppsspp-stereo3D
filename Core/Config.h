@@ -841,6 +841,10 @@ public:
 	bool LoadGameConfig(const std::string &gameId);
 	bool SaveGameConfig(const std::string &pGameId, std::string_view titleForComment);
 	void UnloadGameConfig();
+	// Gives the running game a config of its own, creating an empty one if it has none. Per-game
+	// settings only stay with the game once it has one; until then saving puts them in the global ini,
+	// where every other game reads them back.
+	void EnsureGameConfig();
 
 	bool HasGameConfig(std::string_view gameId);
 	bool IsGameSpecific() const { return !gameId_.empty(); }
@@ -919,6 +923,8 @@ private:
 
 	// If not empty, we're using a game-specific config.
 	std::string gameId_;
+	// The game the config was last loaded for, whether or not it had a config of its own.
+	std::string lastGameId_;
 
 	PlayTimeTracker playTimeTracker_;
 

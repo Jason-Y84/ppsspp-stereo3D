@@ -53,6 +53,8 @@
 #include "Core/Config.h"
 #include "Core/ConfigSettings.h"
 #include "Core/ConfigValues.h"
+#include "Core/Core.h"
+#include "Core/System.h"
 #include "Core/KeyMap.h"
 #include "Core/Reporting.h"
 #include "Core/HLE/sceUsbCam.h"
@@ -309,6 +311,16 @@ static void OnSkipBufferEffectsChanged() {
 	}
 	System_PostUIMessage(UIMessage::GPU_RENDER_RESIZED);
 	System_PostUIMessage(UIMessage::GPU_CONFIG_CHANGED);
+}
+
+// Changing a per-game setting is what makes the game deserve a config of its own. Until it has one it
+// isn't game-specific, and saving writes the value to the global ini, where the next game reads it.
+static void OnStereoSettingChanged() {
+	if (!PSP_IsInited()) {
+		// The global settings page, with no game running: leave the last game's config alone.
+		return;
+	}
+	g_Config.EnsureGameConfig();
 }
 
 static void OnAudioModeChanged() {
@@ -996,9 +1008,9 @@ static constexpr ConfigSetting graphicsSettings[] = {
 	ConfigSetting("StereoRendering", SETTING(g_Config, bStereoRendering), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Stereo rendering"),
 	ConfigSetting("StereoSeparation", SETTING(g_Config, fStereoSeparation), 0.02f, CfgFlag::PER_GAME)
-		.Label(I18NCat::GRAPHICS, "Stereo separation").Range(0.0f, 0.1f, 0.001f),
+		.Label(I18NCat::GRAPHICS, "Stereo separation").Range(0.0f, 0.1f, 0.001f).OnChanged(&OnStereoSettingChanged),
 	ConfigSetting("StereoConvergence", SETTING(g_Config, fStereoConvergence), 100.0f, CfgFlag::PER_GAME)
-		.Label(I18NCat::GRAPHICS, "Stereo convergence").Range(0.1f, 5000.0f, 0.5f),
+		.Label(I18NCat::GRAPHICS, "Stereo convergence").Range(0.1f, 5000.0f, 0.5f).OnChanged(&OnStereoSettingChanged),
 	ConfigSetting("StereoSwapEyes", SETTING(g_Config, bStereoSwapEyes), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Stereo swap eyes"),
 	ConfigSetting("StereoFullWidth", SETTING(g_Config, bStereoFullWidth), false, CfgFlag::PER_GAME)
@@ -2556,6 +2568,7 @@ bool Config::SaveGameConfig(const std::string &gameId, std::string_view titleFor
 }
 
 bool Config::LoadGameConfig(const std::string &gameId) {
+	lastGameId_ = gameId;
 	bool exists;
 	Path iniFileNameFull = GetGameConfigFilePath(searchPath_, gameId, &exists);
 	if (!exists) {
@@ -2619,6 +2632,17 @@ bool Config::LoadGameConfig(const std::string &gameId) {
 
 	DEBUG_LOG(Log::Config, "Game-specific config loaded: %s", gameId_.c_str());
 	return true;
+}
+
+void Config::EnsureGameConfig() {
+	if (IsGameSpecific() || lastGameId_.empty()) {
+		return;
+	}
+	if (CreateGameConfig(lastGameId_)) {
+		INFO_LOG(Log::Config, "Created a game config for %s, so its per-game settings stay with it", lastGameId_.c_str());
+	}
+	// The file is empty, so this only switches to game-specific mode; every value stays as it is.
+	LoadGameConfig(lastGameId_);
 }
 
 void Config::UnloadGameConfig() {

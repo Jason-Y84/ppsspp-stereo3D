@@ -320,7 +320,13 @@ M2 的公式落地为：`outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * (
 
 ### 分离度和收敛度的存读
 
-分离度、收敛度、换眼、全宽都是 `CfgFlag::PER_GAME`，存在 `ppsspp.ini` 的 `[<游戏ID>]` 段里。
-游戏内暂停菜单打开的 Graphics 页（`PauseScreen` → `GameSettingsScreen(gamePath_)`，不带
-`editThenRestore`）直接改内存里的 `g_Config`，也就是这一个游戏的那份配置，退出时存回该游戏的段；
-下一个游戏读自己的段，互不影响。主菜单里的 Graphics 页改的是全局默认值，只对还没有自己段的新游戏起作用。
+分离度、收敛度、换眼、全宽都是 `CfgFlag::PER_GAME`。但 PPSSPP 的"逐游戏"有个前提：**游戏得先有自己的
+配置文件**（`PSP/SYSTEM/<游戏ID>.ini`，`Config::IsGameSpecific()` 为真）。没有这个文件时
+`Config::Save()` 会把这些设置写进全局 `ppsspp.ini`，下一个游戏读到同一个值——表现就是"改一次，所有游戏共享"。
+
+为此在两条设置上挂了 `OnChanged(&OnStereoSettingChanged)`：游戏运行中改这两个值，会先
+`Config::EnsureGameConfig()`（建空文件 + 切到 game-specific 模式，空文件不会覆盖任何现值），
+退出设置页时那一次 `g_Config.Save()` 就把值写进该游戏自己的 ini，并从全局 ini 里跳过它。
+主菜单（没有游戏在跑，`PSP_IsInited()` 为假）改的仍然是全局默认值，作为新游戏的起点。
+
+要让一个游戏完全回到全局默认，用暂停菜单里的 "Delete game config"；之后它再改就会重新建一份。
