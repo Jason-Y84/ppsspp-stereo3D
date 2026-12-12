@@ -201,7 +201,7 @@ vec4 outPos = mul(u_proj, viewPos);
 1. 后端选 Vulkan（`multiViewSupported` 为 true 才会显示设置）。
 2. Graphics 设置 → “Stereoscopic 3D” → 打开 “Stereo rendering”。
 3. 输出模式在开发者选项的 “Stereo display shader”（`SideBySide` / `TopAndBottom` / `RedBlue`）。
-4. 分离度 0.02 约等于 4% 屏宽的总视差（对齐 Dolphin 默认）；会聚度 0–5000，2500 表示会聚面在深度中段。
+4. 分离度 0.02 约等于 4% 屏宽的总视差（对齐 Dolphin 默认）；会聚度是会聚面到相机的距离（clip w 单位，默认 100）。
 5. 想让菜单、OSD、触控按钮也进两眼（戴 AR 眼镜时调整分离/会聚）时，勾选同区域的
    “Stereo UI (one copy per eye)”。游戏输出到眼镜那块屏时，掌机上是普通菜单，眼镜里是每眼一份（见下文 M8）。
 
@@ -296,21 +296,27 @@ AYN 这类设备上被 `isExternalDisplayBlocked()` 隐藏，用户没有入口�
 而是给副屏那一趟 pass 加计时日志，用数字判断是填充率还是 vsync。
 
 M2 的公式落地为：`outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * (outPos.w - u_stereoY)`，
-`u_stereoX` 为每眼 NDC 分离度（换眼时取反），`u_stereoY` 为会聚面的 clip w。
-`StereoUpdateUniforms()` 反解它：由 `z_clip = z * m[10] + m[11]`、`w = z * m[14]`，
-解 `z_ndc = t` 得 `z = m[11] / (t * m[14] - m[10])`，会聚面 `w = z * m[14]`。
+`u_stereoX` 为每眼 NDC 分离度（换眼时取反），`u_stereoY` 为会聚面的 clip w，
+也就是 `u_stereoY = fStereoConvergence`，一个**距离**（clip w 单位，w 基本就是视距）。
 
-**这里踩过的两个坑**（1.0.15 修）：
+这和 Eden 的做法一致（`edensrc/shader_recompiler/ir_opt/stereo_vertex_pass.cpp:3537`：
+`ratio = convergence * inv_w`、`remaining = 1 - ratio`，偏移 `separation * remaining`），
+即 `x_ndc += sep * (1 - conv / w)`：会聚面处视差为 0，无穷远处视差趋于 `sep`，中间线性插值。
+好处是调节会聚度等于把零视差平面在整条深度上平移，任何游戏都能明显看出来。
+
+**踩过的三个坑**：
 
 - 早先写成 `w = m14 / (t + m10)`、并用 `m[11] < -0.5` 判透视。那套公式只在矩阵按 OpenGL 的列向量
-  布局存放时成立；PSP 的 GE 是行向量布局，4x4 里 `m[11]`/`m[14]` 的角色互换，于是判据常常不成立，
-  `u_stereoX` 恒为 0——菜单里怎么调分离度、会聚度都没有任何变化（默认值也一样，两眼看的是同一幅画面）。
-  现在只要求"z_clip 和 w 都与 z 有关"（`|m[11]|`、`|m[14]|` 非 0），并按上式反解，两种布局都成立。
-- 收敛度单位太窄（0..1、步长 0.01），很多游戏需要把会聚面推得很远。现在改成 0..5000（步长 1），
-  2500 等于原来的 0.5；分离度范围放宽到 0..0.1。
+  布局存放时成立；PSP 的 GE 是行向量布局，4x4 里 `m[11]`/`m[14]` 的角色互换，反解出的会聚面是错的深度。
+  现在判据只看"z_clip 和 w 都与 z 有关"（`|m[11]|`、`|m[14]|` 非 0），正交/through 模式仍然自动跳过
+  （它们的 w 恒为 1，套用距离公式会把 HUD 撕开）。
+- 把会聚度当成 0..1 的深度比例、再从投影矩阵反解 w，会让部分游戏的可调范围挤在一小段里，怎么调都没变化。
+  现在直接用距离，范围 0.1..5000，默认 100，单位是 w（视距）。
+- 分离度写进 UBO 后只在"变化"时才 push，一旦某次写了没 push 成功，缓冲区里已经是新值，之后再也不 push，
+  GPU 就永远停在旧值。现在立体分支每次 draw 都推一遍 base 块（1.0.16）。
 
 `StereoUpdateUniforms()` 在值变化时打一行
-`Stereo: separation ..., convergence plane w ... (proj m10 m11 m14)`，用它确认设置有没有真的到 GPU。
+`Stereo: separation ..., convergence ... (proj m10 m11 m14)`，用它确认设置有没有真的到 GPU。
 
 ### 分离度和收敛度的存读
 

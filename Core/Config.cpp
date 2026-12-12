@@ -997,8 +997,8 @@ static constexpr ConfigSetting graphicsSettings[] = {
 		.Label(I18NCat::GRAPHICS, "Stereo rendering"),
 	ConfigSetting("StereoSeparation", SETTING(g_Config, fStereoSeparation), 0.02f, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Stereo separation").Range(0.0f, 0.1f, 0.001f),
-	ConfigSetting("StereoConvergence", SETTING(g_Config, fStereoConvergence), 2500.0f, CfgFlag::PER_GAME)
-		.Label(I18NCat::GRAPHICS, "Stereo convergence").Range(0.0f, 5000.0f, 1.0f),
+	ConfigSetting("StereoConvergence", SETTING(g_Config, fStereoConvergence), 100.0f, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "Stereo convergence").Range(0.1f, 5000.0f, 0.5f),
 	ConfigSetting("StereoSwapEyes", SETTING(g_Config, bStereoSwapEyes), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Stereo swap eyes"),
 	ConfigSetting("StereoFullWidth", SETTING(g_Config, bStereoFullWidth), false, CfgFlag::PER_GAME)

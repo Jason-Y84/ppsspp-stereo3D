@@ -288,19 +288,11 @@ bool StereoUpdateUniforms(UB_VS_VR *vr) {
 	float sep = 0.0f;
 	float conv = 0.0f;
 	if (fabsf(m[14]) > 1e-6f && fabsf(m[11]) > 1e-6f) {
-		// z_clip = z * m[10] + m[11], w = z * m[14]. Solving z_ndc = t for w gives the convergence
-		// plane's w, which is what the shader offsets against.
-		const float t = g_Config.fStereoConvergence / 2500.0f - 1.0f;
-		const float denom = t * m[14] - m[10];
-		if (fabsf(denom) > 1e-6f) {
-			conv = m[11] * m[14] / denom;
-			// The far plane can put w at (or past) infinity when the matrix is degenerate.
-			if (!(conv >= 0.0f)) {
-				conv = 0.0f;
-			} else if (conv > 65536.0f) {
-				conv = 65536.0f;
-			}
-		}
+		// The convergence plane is a distance, the way Eden does it: the offset the shader applies is
+		// sep * (1 - conv / w), so a conv in clip w units puts the zero-parallax plane at that depth.
+		// Solving it out of the projection instead (1.0.16 and earlier) meant the setting swept a
+		// fraction of the depth range, which for some games moved the plane by almost nothing.
+		conv = g_Config.fStereoConvergence;
 		sep = g_Config.bStereoSwapEyes ? -g_Config.fStereoSeparation : g_Config.fStereoSeparation;
 	}
 
@@ -310,8 +302,8 @@ bool StereoUpdateUniforms(UB_VS_VR *vr) {
 	// Logged on change only: without the projection's numbers there is no telling a matrix that isn't
 	// perspective from one whose coefficients sit in the other slots, and separation 0 means neither eye
 	// gets an offset at all.
-	if (vr->stereoX != sep) {
-		INFO_LOG(Log::G3D, "Stereo: separation %.4f, convergence plane w %.2f (proj %.4f %.4f %.4f)",
+	if (vr->stereoX != sep || vr->stereoY != conv) {
+		INFO_LOG(Log::G3D, "Stereo: separation %.4f, convergence %.2f (proj %.4f %.4f %.4f)",
 			sep, conv, m[10], m[11], m[14]);
 	}
 	vr->stereoX = sep;
