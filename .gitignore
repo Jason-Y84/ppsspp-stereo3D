@@ -14,6 +14,8 @@
 *.sdf
 *.ncb
 *.opensdf
+# Builds gathered for testing, with a copy of assets/ beside the Windows exe.
+/releases/
 *.suo
 *.aps
 *.exp
