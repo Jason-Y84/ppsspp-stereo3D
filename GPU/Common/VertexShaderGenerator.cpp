@@ -1019,20 +1019,12 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		// offset goes in here, after the NDC conversion. u_stereoX is zero for every draw whose pixel
 		// shader didn't opt in, which is how the HUD stays at screen depth while lighting drawn in
 		// screen space with the same vertex shader still gets its parallax.
-		if (isModeThrough) {
-			// Through mode vertices are already in screen space and their w is 1, so it says nothing
-			// about depth: the ratio conv / w below would come out far above 1 and flip the sign, which
-			// puts a tagged draw in front of the glass instead of behind it. One separation towards the
-			// far plane is the same parallax distant geometry gets.
-			WRITE(p, "  outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * outPos.w;\n");
-		} else {
-			// The parallax is sep * (1 - conv / w) after the divide. A convergence tuned for the scene
-			// (some games sit at 40, 190 or 2000) against a draw whose w is small reaches tens there,
-			// which throws the whole draw off screen. Clamping keeps it visible; ordinary geometry,
-			// where conv is near or below w, is untouched.
-			WRITE(p, "  float stereoW = max(outPos.w, 1e-6);\n");
-			WRITE(p, "  outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * stereoW * clamp(1.0 - u_stereoY / stereoW, -1.0, 1.0);\n");
-		}
+		// The parallax is sep * (1 - conv / w). Through mode's w is 1 and says nothing about depth, so a
+		// draw that follows the depth of the picture carries the scene's distance in conv instead
+		// (cfgConv / w_scene), which is where it has to land. Clamping keeps a convergence tuned for the
+		// scene, which against a small w reaches tens, from throwing the whole draw off screen.
+		WRITE(p, "  float stereoW = max(outPos.w, 1e-6);\n");
+		WRITE(p, "  outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * stereoW * clamp(1.0 - u_stereoY / stereoW, -1.0, 1.0);\n");
 	}
 
 	if (gstate_c.Use(GPU_ROUND_DEPTH_TO_16BIT)) {

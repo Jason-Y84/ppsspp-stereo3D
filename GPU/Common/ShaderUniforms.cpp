@@ -287,6 +287,18 @@ bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTra
 	// two coefficients rather than assuming one arrangement.
 	const float *m = gstate.projMatrix;
 	const bool perspective = fabsf(m[14]) > 1e-6f && fabsf(m[11]) > 1e-6f;
+	if (hwTransform && perspective) {
+		// The scene's own transform, kept so a draw following the picture's depth can turn the depth
+		// buffer value back into the clip w it offsets by. The last perspective draw of the frame is
+		// the one whose depth sits in the buffer when it is sampled.
+		Vec4F32 vpScale = Vec4F32::LoadF24x4(&gstate.viewportxscale);
+		Vec4F32 vpOffset = Vec4F32::LoadF24x4(&gstate.viewportxcenter);
+		float vpScaleF[4];
+		float vpOffsetF[4];
+		vpScale.Store(vpScaleF);
+		vpOffset.Store(vpOffsetF);
+		ShaderHunt::NoteSceneProjection(m, vpScaleF[2], vpOffsetF[2]);
+	}
 	// The convergence plane is a distance, the way Eden does it: the offset the shader applies is
 	// sep * (1 - conv / w), so a conv in clip w units puts the zero-parallax plane at that depth.
 	// Solving it out of the projection instead (1.0.16 and earlier) meant the setting swept a
@@ -308,21 +320,36 @@ bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTra
 	// vertex shader is compiled without the offset code at all, so that one has to be ungated first.
 	const uint32_t sig = ShaderHunt::DrawStateSignature();
 	const bool sigWantsStereo = ShaderHunt::PsSigWantsStereo(vsId, fsId, sig);
+	// One draw whose parallax follows the surface it covers, so a crosshair lands on whatever it is
+	// aimed at. It needs the depth of the picture, which is why it only applies where that depth can be
+	// folded into the convergence term: a software transform draw's own w is 1 in through mode.
+	const bool sigWantsDepth = ShaderHunt::PsSigWantsDepth(vsId, fsId, sig);
 	const bool softwareInScene = !hwTransform && psWantsStereo;
-	const bool wantsOffset = !(psWantsFlat || ShaderHunt::PsSigFlat(vsId, fsId, sig)) && (sigWantsStereo || vsWantsStereo || (hwTransform ? (perspective || psWantsStereo) : softwareInScene));
+	const bool wantsOffset = !(psWantsFlat || ShaderHunt::PsSigFlat(vsId, fsId, sig)) && (sigWantsStereo || sigWantsDepth || vsWantsStereo || (hwTransform ? (perspective || psWantsStereo) : softwareInScene));
 	const float sep = wantsOffset ? cfgSep : 0.0f;
 	// A draw picked out by hand is one whose depth turned out not to be usable (a screen-space effect
 	// that shares its shaders with the HUD). With conv = 0 the depth term is 1 wherever it sits, so it
 	// gets exactly one separation towards the far plane: the parallax distant geometry has, and never
 	// the inverted one a small w against a scene-sized convergence produces.
-	const float conv = wantsOffset ? (sigWantsStereo ? 0.0f : cfgConv) : 0.0f;
-	if (sigWantsStereo) {
+	float conv = 0.0f;
+	if (wantsOffset) {
+		if (sigWantsDepth && !hwTransform) {
+			// sep * (1 - conv / w) is the parallax the surface at clip w has, and through mode's w is
+			// 1 whatever it covers. Putting the scene's distance in conv's place gives the draw that
+			// parallax instead. Zero (no usable sample yet) falls back to the far-plane offset.
+			const float w = ShaderHunt::SceneDepthW();
+			conv = w > 0.0f ? cfgConv / w : 0.0f;
+		} else {
+			conv = sigWantsStereo ? 0.0f : cfgConv;
+		}
+	}
+	if (sigWantsStereo || sigWantsDepth) {
 		// The one rule that can be misread from the picture: it fires per draw, so the log says whether
 		// the tagged draw actually took the offset.
 		static int logsLeft = 8;
 		if (logsLeft > 0) {
 			logsLeft--;
-			INFO_LOG(Log::G3D, "Shader hunt: draw state %08X takes the offset (sep %.3f, conv %.2f, hw %d, through %d)", sig, sep, conv, hwTransform ? 1 : 0, gstate.isModeThrough() ? 1 : 0);
+			INFO_LOG(Log::G3D, "Shader hunt: draw state %08X takes the offset (sep %.3f, conv %.2f, depth %.2f, hw %d, through %d)", sig, sep, conv, ShaderHunt::SceneDepthW(), hwTransform ? 1 : 0, gstate.isModeThrough() ? 1 : 0);
 		}
 	}
 

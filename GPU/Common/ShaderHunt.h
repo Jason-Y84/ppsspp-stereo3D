@@ -54,6 +54,21 @@ bool PsSigFlatAny(uint64_t fsId, uint32_t sig);
 // left it flat: one light or decal pulled into the scene while the rest of that shader stays put.
 // Kept in <memstick>/PSP/hunt/<GAMEID>/ps_sig_stereo.txt, same three columns as ps_sig.txt.
 bool PsSigWantsStereo(uint64_t vsId, uint64_t fsId, uint32_t sig);
+// True if this draw follows the depth of the picture under it: it is offset by the parallax of the
+// surface it covers, so a crosshair sits on whatever it is aimed at (an enemy, a wall, the sky)
+// rather than at one fixed depth. Kept in <memstick>/PSP/hunt/<GAMEID>/ps_sig_depth.txt, same three
+// columns as ps_sig.txt.
+bool PsSigWantsDepth(uint64_t vsId, uint64_t fsId, uint32_t sig);
+// True while some draw follows the depth, so the depth buffer is worth a sample once a frame.
+bool WantsSceneDepth();
+// The clip w of the surface in the middle of the picture, from the last depth sample: 0 without a
+// usable one, in which case a following draw keeps the fixed far-plane offset.
+float SceneDepthW();
+// The projection and viewport z transform of the last perspective draw, which is what turns a depth
+// buffer value back into the clip w the offset is computed from.
+void NoteSceneProjection(const float *proj, float vpScaleZ, float vpOffsetZ);
+// One 16-bit PSP depth value read back from the middle of the picture.
+void SetSceneDepth(uint16_t depth);
 // The draw state of the draw being made right now: blend, depth, cull, texture format and the bound
 // texture. Key 9 steps through the states this shader is drawn with, one of them held flat at a time.
 uint32_t DrawStateSignature();

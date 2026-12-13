@@ -16,6 +16,7 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -78,6 +79,18 @@ static bool psSigLoaded = false;
 // the draws sharing its shaders stay where they are.
 static std::vector<PsSigEntry> psSigStereo;
 static bool psSigStereoLoaded = false;
+// The same three columns again, for the draws whose parallax follows the depth of the picture under
+// them: a crosshair, which has to sit on the surface it is aimed at.
+static std::vector<PsSigEntry> psSigDepth;
+static bool psSigDepthLoaded = false;
+// The depth of the middle of the picture in clip w units, the term the offset formula works in. Zero
+// until the first usable sample, and a following draw then keeps the fixed far-plane offset.
+static float sceneDepthW = 0.0f;
+// The projection and viewport z transform of the last perspective draw, so a depth buffer value can
+// be read back into that clip w. z_clip = z * proj[10] + proj[14], w_clip = z * proj[11] + proj[15].
+static float sceneProjZ[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+static float sceneVpScaleZ = 0.0f;
+static float sceneVpOffsetZ = 0.0f;
 // The draw state of the last draw made with each pixel shader, so the readout can say whether the
 // state in front of the user is the one held flat.
 struct LastDrawState {
@@ -169,6 +182,10 @@ static Path PsSigPath() {
 
 static Path PsSigStereoPath() {
 	return HuntDir() / "ps_sig_stereo.txt";
+}
+
+static Path PsSigDepthPath() {
+	return HuntDir() / "ps_sig_depth.txt";
 }
 
 // One 16-digit hex ID per line. Read once, rewritten whenever a key toggles an entry.
@@ -312,6 +329,10 @@ static void LoadStereoSigs() {
 	LoadPsSig(PsSigStereoPath(), &psSigStereoLoaded, &psSigStereo, "forced into the stereo offset");
 }
 
+static void LoadDepthSigs() {
+	LoadPsSig(PsSigDepthPath(), &psSigDepthLoaded, &psSigDepth, "following the depth");
+}
+
 void BeginFrame() {
 	walkKinds.swap(nextKinds);
 	nextKinds.clear();
@@ -398,6 +419,70 @@ static bool PsSigStereoAny(uint64_t fsId, uint32_t sig) {
 	return false;
 }
 
+bool PsSigWantsDepth(uint64_t vsId, uint64_t fsId, uint32_t sig) {
+	LoadDepthSigs();
+	const uint64_t vs = PortableVSKey(vsId);
+	const uint64_t key = PortableFSKey(fsId);
+	for (const PsSigEntry &entry : psSigDepth) {
+		if (entry.vs == vs && entry.fs == key && entry.sig == sig) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool PsSigDepthAny(uint64_t fsId, uint32_t sig) {
+	LoadDepthSigs();
+	const uint64_t key = PortableFSKey(fsId);
+	for (const PsSigEntry &entry : psSigDepth) {
+		if (entry.fs == key && entry.sig == sig) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool WantsSceneDepth() {
+	LoadDepthSigs();
+	return !psSigDepth.empty();
+}
+
+float SceneDepthW() {
+	return sceneDepthW;
+}
+
+void NoteSceneProjection(const float *proj, float vpScaleZ, float vpOffsetZ) {
+	sceneProjZ[0] = proj[10];
+	sceneProjZ[1] = proj[11];
+	sceneProjZ[2] = proj[14];
+	sceneProjZ[3] = proj[15];
+	sceneVpScaleZ = vpScaleZ;
+	sceneVpOffsetZ = vpOffsetZ;
+}
+
+void SetSceneDepth(uint16_t depth) {
+	// The buffer holds the PSP's z: clip z through the viewport's z transform, in 0..65535. Undoing
+	// that and then the projection gives the clip w of the surface there.
+	// Zero is nothing usable (a buffer never written, or read while clear), and neither is a transform
+	// that has not been recorded yet.
+	if (depth == 0 || sceneVpScaleZ == 0.0f || sceneProjZ[1] == 0.0f) {
+		sceneDepthW = 0.0f;
+		return;
+	}
+	const float ndcZ = ((float)depth - sceneVpOffsetZ) / sceneVpScaleZ;
+	const float denom = ndcZ * sceneProjZ[1] - sceneProjZ[0];
+	if (fabsf(denom) < 1e-9f) {
+		sceneDepthW = 0.0f;
+		return;
+	}
+	const float w = (sceneProjZ[2] * sceneProjZ[1] - sceneProjZ[3] * sceneProjZ[0]) / denom;
+	if (!(w > 0.01f && w < 1e5f)) {
+		sceneDepthW = 0.0f;
+		return;
+	}
+	sceneDepthW = w;
+}
+
 // DebugGetShaderIDs returns the raw bytes of the 64-bit shader ID, not text.
 static std::string IdToHex(const std::string &id) {
 	uint64_t value = 0;
@@ -445,9 +530,10 @@ static void BuildLabel() {
 		const unsigned long long vsShown = count > 0 ? (unsigned long long)(walkKinds[at].vs & 0xFFFFull) : 0;
 		// The vertex shader is part of what makes a kind distinct, so the readout shows which one this
 		// draw comes through: the two materials can share the pixel shader and still differ here.
-		label += StringFromFormat(" | WALK %d/%d vs%04llX %08X%s%s", at + 1, count, vsShown, shown,
+		label += StringFromFormat(" | WALK %d/%d vs%04llX %08X%s%s%s", at + 1, count, vsShown, shown,
 			count > 0 && PsSigFlatAny(value, shown) ? " FLAT" : "",
-			count > 0 && PsSigStereoAny(value, shown) ? " STEREO" : "");
+			count > 0 && PsSigStereoAny(value, shown) ? " STEREO" : "",
+			count > 0 && PsSigDepthAny(value, shown) ? " DEPTH" : "");
 	}
 }
 
@@ -556,7 +642,44 @@ void Key(int keyCode) {
 		if (!visible) {
 			break;
 		}
-		if (type != SHADER_TYPE_VERTEX || index < 0 || index >= (int)ids.size()) {
+		if (type == SHADER_TYPE_FRAGMENT) {
+			if (!sigMode || sigIndex >= (int)walkKinds.size()) {
+				// Following the depth belongs to one draw of the pixel shader, the way key 6 and key 8
+				// pick one out, so it needs the walk.
+				WARN_LOG(Log::G3D, "Shader hunt: following the depth is per draw, press 9 for the draw walk");
+				break;
+			}
+			{
+				LoadDepthSigs();
+				const uint64_t vs = walkKinds[sigIndex].vs;
+				const uint64_t key = walkKinds[sigIndex].fs;
+				const uint32_t sig = walkKinds[sigIndex].sig;
+				auto it = std::find_if(psSigDepth.begin(), psSigDepth.end(), [vs, key, sig](const PsSigEntry &entry) {
+					return entry.vs == vs && entry.fs == key && entry.sig == sig;
+				});
+				const bool added = it == psSigDepth.end();
+				if (added) {
+					psSigDepth.push_back({ vs, key, sig });
+					// One draw cannot have both a fixed offset and one that follows the picture; the
+					// rule recorded last wins, so drop the other.
+					LoadStereoSigs();
+					auto stereo = std::find_if(psSigStereo.begin(), psSigStereo.end(), [vs, key, sig](const PsSigEntry &entry) {
+						return entry.vs == vs && entry.fs == key && entry.sig == sig;
+					});
+					if (stereo != psSigStereo.end()) {
+						psSigStereo.erase(stereo);
+						SavePsSig(PsSigStereoPath(), psSigStereo);
+					}
+				} else {
+					psSigDepth.erase(it);
+				}
+				SavePsSig(PsSigDepthPath(), psSigDepth);
+				INFO_LOG(Log::G3D, "Shader hunt: %d draw states following the depth (%s, state %08X)", (int)psSigDepth.size(), added ? "added" : "removed", sig);
+				BuildLabel();
+			}
+			break;
+		}
+		if (index < 0 || index >= (int)ids.size()) {
 			// The offset only exists in the vertex shader, so gating a pixel shader would do nothing.
 			WARN_LOG(Log::G3D, "Shader hunt: gating needs a vertex shader, press 4 to switch");
 			break;
@@ -601,6 +724,15 @@ void Key(int keyCode) {
 					if (flat != psSig.end()) {
 						psSig.erase(flat);
 						SavePsSig(PsSigPath(), psSig);
+					}
+					// A fixed offset and one that follows the picture cannot both hold either.
+					LoadDepthSigs();
+					auto depth = std::find_if(psSigDepth.begin(), psSigDepth.end(), [vs, key, sig](const PsSigEntry &entry) {
+						return entry.vs == vs && entry.fs == key && entry.sig == sig;
+					});
+					if (depth != psSigDepth.end()) {
+						psSigDepth.erase(depth);
+						SavePsSig(PsSigDepthPath(), psSigDepth);
 					}
 				} else {
 					psSigStereo.erase(it);
@@ -814,6 +946,12 @@ void Reset() {
 	psSigLoaded = false;
 	psSigStereo.clear();
 	psSigStereoLoaded = false;
+	psSigDepth.clear();
+	psSigDepthLoaded = false;
+	sceneDepthW = 0.0f;
+	sceneProjZ[0] = sceneProjZ[1] = sceneProjZ[2] = sceneProjZ[3] = 0.0f;
+	sceneVpScaleZ = 0.0f;
+	sceneVpOffsetZ = 0.0f;
 	label.clear();
 }
 

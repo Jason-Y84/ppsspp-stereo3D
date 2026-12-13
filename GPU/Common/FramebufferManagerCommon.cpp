@@ -36,6 +36,7 @@
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/PresentationCommon.h"
+#include "GPU/Common/ShaderHunt.h"
 #include "GPU/Common/TextureCacheCommon.h"
 #include "GPU/Common/ReinterpretFramebuffer.h"
 #include "GPU/GPUCommon.h"
@@ -116,8 +117,26 @@ void FramebufferManagerCommon::CheckPostShaders(const DisplayLayoutConfig &confi
 	}
 }
 
+void FramebufferManagerCommon::SampleSceneDepth() {
+	VirtualFramebuffer *vfb = GetVFBAt(displayFramebufPtr_);
+	if (!vfb || !vfb->fbo || vfb->renderWidth <= 0 || vfb->renderHeight <= 0) {
+		return;
+	}
+	// The middle of the picture, the point a crosshair sits on. One value is all the tagged draw needs,
+	// and a 1x1 copy is the cheapest depth readback there is.
+	uint16_t depth = 0;
+	if (ReadbackDepthbuffer(vfb->fbo, vfb->renderWidth / 2, vfb->renderHeight / 2, 1, 1, &depth, 1, 1, 1, Draw::ReadbackMode::BLOCK)) {
+		ShaderHunt::SetSceneDepth(depth);
+	}
+}
+
 void FramebufferManagerCommon::BeginFrame(const DisplayLayoutConfig &config) {
 	DecimateFBOs();
+	// Before the presentation pass starts, and while the buffer still holds the depth of the frame
+	// before this one, which is the frame the depth-following draws land on.
+	if (ShaderHunt::WantsSceneDepth() && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+		SampleSceneDepth();
+	}
 	presentation_->BeginFrame(config);
 	currentRenderVfb_ = nullptr;
 	DiscardFramebufferCopy();
