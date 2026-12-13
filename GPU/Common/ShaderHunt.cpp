@@ -672,9 +672,9 @@ bool Skip(uint64_t vs, uint64_t fs) {
 		return false;
 	}
 	const bool skip = sigIndex < (int)walkKinds.size() && walkKinds[sigIndex].vs == vsKey && walkKinds[sigIndex].sig == sig;
-	if (skip) {
-		return true;
-	}
+	// Recorded even when it is being skipped: a draw that is left out of the list would shift every
+	// later state onto a different entry, and the next frame would skip the wrong one (or none, which
+	// made the element flicker).
 	bool recorded = false;
 	for (const DrawKind &kind : nextKinds) {
 		if (kind.vs == vsKey && kind.sig == sig) {
@@ -690,7 +690,7 @@ bool Skip(uint64_t vs, uint64_t fs) {
 			WARN_LOG(Log::G3D, "Shader hunt: more than %d draws with this pixel shader, the walk stops here", (int)kMaxWalkKinds);
 		}
 	}
-	return false;
+	return skip;
 }
 
 void Reset() {
