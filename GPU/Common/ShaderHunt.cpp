@@ -84,15 +84,19 @@ struct LastDrawState {
 };
 static std::vector<LastDrawState> lastDraws;
 static const size_t kMaxLastDraws = 64;
-// The distinct draws made with the hunted pixel shader, rebuilt every frame from Skip(), which is the
-// one place every draw passes through. A list that only ever grew also held states from a scene the
-// user had already left, and stepping onto one of those held nothing flat: the draw was not on screen.
+// The distinct draws made with the hunted pixel shader, collected in Skip(), which is the one place
+// every draw passes through. A draw is checked before it is recorded, so the list this frame builds
+// cannot be the one this frame decides on: it would never contain the draw at the moment it is
+// checked, and nothing could ever be skipped. So decisions and the readout use the list the last
+// frame finished (walkKinds), and the current frame collects into nextKinds, which becomes walkKinds
+// at the start of the next one.
 struct DrawKind {
 	uint64_t vs;
 	uint64_t fs;
 	uint32_t sig;
 };
 static std::vector<DrawKind> walkKinds;
+static std::vector<DrawKind> nextKinds;
 static const size_t kMaxWalkKinds = 32;
 static bool sigMode = false;
 static int sigIndex = 0;
@@ -290,13 +294,9 @@ static void SavePsSig() {
 }
 
 void BeginFrame() {
-	walkKinds.clear();
-}
-
-// The walk list belongs to one frame, so the readout and key 8 take it as it stands: a state that is
-// not drawn this frame is not something the user can see or pick.
-static std::vector<DrawKind> &WalkKinds() {
-	return walkKinds;
+	walkKinds.swap(nextKinds);
+	nextKinds.clear();
+	walkFullLogged = false;
 }
 
 static void RecordLastDraw(uint64_t fsKey, uint32_t sig) {
@@ -423,6 +423,7 @@ static void Step(int delta) {
 	Refresh();
 	// A different pixel shader has a different set of draws, so the walk list starts again.
 	walkKinds.clear();
+	nextKinds.clear();
 	sigIndex = 0;
 	BuildLabel();
 }
@@ -498,6 +499,7 @@ void Key(int keyCode) {
 			type = type == SHADER_TYPE_FRAGMENT ? SHADER_TYPE_VERTEX : SHADER_TYPE_FRAGMENT;
 			// The walk list belongs to one pixel shader, so it does not survive a change of selection.
 			walkKinds.clear();
+			nextKinds.clear();
 			sigIndex = 0;
 			Refresh();
 			BuildLabel();
@@ -627,6 +629,7 @@ void Key(int keyCode) {
 		sigMode = !sigMode;
 		sigIndex = 0;
 		walkKinds.clear();
+		nextKinds.clear();
 		walkFullLogged = false;
 		// The list is rebuilt from the draws made after this point, so only the material on screen now
 		// can be stepped onto.
@@ -669,22 +672,25 @@ bool Skip(uint64_t vs, uint64_t fs) {
 		return false;
 	}
 	const bool skip = sigIndex < (int)walkKinds.size() && walkKinds[sigIndex].vs == vsKey && walkKinds[sigIndex].sig == sig;
+	if (skip) {
+		return true;
+	}
 	bool recorded = false;
-	for (const DrawKind &kind : walkKinds) {
+	for (const DrawKind &kind : nextKinds) {
 		if (kind.vs == vsKey && kind.sig == sig) {
 			recorded = true;
 			break;
 		}
 	}
 	if (!recorded) {
-		if (walkKinds.size() < kMaxWalkKinds) {
-			walkKinds.push_back({ vsKey, fsKey, sig });
+		if (nextKinds.size() < kMaxWalkKinds) {
+			nextKinds.push_back({ vsKey, fsKey, sig });
 		} else if (!walkFullLogged) {
 			walkFullLogged = true;
 			WARN_LOG(Log::G3D, "Shader hunt: more than %d draws with this pixel shader, the walk stops here", (int)kMaxWalkKinds);
 		}
 	}
-	return skip;
+	return false;
 }
 
 void Reset() {
@@ -692,6 +698,7 @@ void Reset() {
 	sigMode = false;
 	sigIndex = 0;
 	walkKinds.clear();
+	nextKinds.clear();
 	walkFullLogged = false;
 	lastDraws.clear();
 	type = SHADER_TYPE_FRAGMENT;
