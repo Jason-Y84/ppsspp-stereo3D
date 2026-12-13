@@ -311,14 +311,18 @@ bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTra
 	const bool softwareInScene = !hwTransform && psWantsStereo;
 	const bool wantsOffset = !(psWantsFlat || ShaderHunt::PsSigFlat(vsId, fsId, sig)) && (sigWantsStereo || vsWantsStereo || (hwTransform ? (perspective || psWantsStereo) : softwareInScene));
 	const float sep = wantsOffset ? cfgSep : 0.0f;
-	const float conv = wantsOffset ? cfgConv : 0.0f;
+	// A draw picked out by hand is one whose depth turned out not to be usable (a screen-space effect
+	// that shares its shaders with the HUD). With conv = 0 the depth term is 1 wherever it sits, so it
+	// gets exactly one separation towards the far plane: the parallax distant geometry has, and never
+	// the inverted one a small w against a scene-sized convergence produces.
+	const float conv = wantsOffset ? (sigWantsStereo ? 0.0f : cfgConv) : 0.0f;
 	if (sigWantsStereo) {
 		// The one rule that can be misread from the picture: it fires per draw, so the log says whether
 		// the tagged draw actually took the offset.
 		static int logsLeft = 8;
 		if (logsLeft > 0) {
 			logsLeft--;
-			INFO_LOG(Log::G3D, "Shader hunt: draw state %08X takes the offset (sep %.3f, hw %d)", sig, sep, hwTransform ? 1 : 0);
+			INFO_LOG(Log::G3D, "Shader hunt: draw state %08X takes the offset (sep %.3f, conv %.2f, hw %d, through %d)", sig, sep, conv, hwTransform ? 1 : 0, gstate.isModeThrough() ? 1 : 0);
 		}
 	}
 
