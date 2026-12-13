@@ -312,6 +312,15 @@ bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTra
 	const bool wantsOffset = !(psWantsFlat || ShaderHunt::PsSigFlat(vsId, fsId, sig)) && (sigWantsStereo || vsWantsStereo || (hwTransform ? (perspective || psWantsStereo) : softwareInScene));
 	const float sep = wantsOffset ? cfgSep : 0.0f;
 	const float conv = wantsOffset ? cfgConv : 0.0f;
+	if (sigWantsStereo) {
+		// The one rule that can be misread from the picture: it fires per draw, so the log says whether
+		// the tagged draw actually took the offset.
+		static int logsLeft = 8;
+		if (logsLeft > 0) {
+			logsLeft--;
+			INFO_LOG(Log::G3D, "Shader hunt: draw state %08X takes the offset (sep %.3f, hw %d)", sig, sep, hwTransform ? 1 : 0);
+		}
+	}
 
 	// Logged when the setting changes, not when a draw turns the offset off: that flips every frame
 	// wherever a 2D pass sits between the 3D ones.

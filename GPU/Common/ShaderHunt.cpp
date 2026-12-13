@@ -103,6 +103,10 @@ static const size_t kMaxWalkKinds = 32;
 static bool sigMode = false;
 static int sigIndex = 0;
 static bool walkFullLogged = false;
+// What the walk sees, so a "the tagged draw vanished" report can be checked against the list and the
+// one state that is dropped. Capped per walk session.
+static int walkListLogsLeft = 0;
+static int walkSkipLogsLeft = 0;
 
 static void BuildLabel();
 static uint64_t IdValue(const std::string &id);
@@ -713,9 +717,11 @@ void Key(int keyCode) {
 		walkKinds.clear();
 		nextKinds.clear();
 		walkFullLogged = false;
+		walkListLogsLeft = 64;
+		walkSkipLogsLeft = 64;
 		// The list is rebuilt from the draws made after this point, so only the material on screen now
 		// can be stepped onto.
-		INFO_LOG(Log::G3D, "Shader hunt: draw state walk %s", sigMode ? "on" : "off");
+		INFO_LOG(Log::G3D, "Shader hunt: draw state walk %s for ps %016llX", sigMode ? "on" : "off", (unsigned long long)PortableFSKey(IdValue(ids[index])));
 		BuildLabel();
 		break;
 	default:
@@ -754,6 +760,10 @@ bool Skip(uint64_t vs, uint64_t fs) {
 		return false;
 	}
 	const bool skip = sigIndex < (int)walkKinds.size() && walkKinds[sigIndex].vs == vsKey && walkKinds[sigIndex].sig == sig;
+	if (skip && walkSkipLogsLeft > 0) {
+		walkSkipLogsLeft--;
+		INFO_LOG(Log::G3D, "Shader hunt: walk skips state %d (vs %016llX state %08X)", sigIndex + 1, (unsigned long long)vsKey, sig);
+	}
 	// Recorded even when it is being skipped: a draw that is left out of the list would shift every
 	// later state onto a different entry, and the next frame would skip the wrong one (or none, which
 	// made the element flicker).
@@ -767,6 +777,10 @@ bool Skip(uint64_t vs, uint64_t fs) {
 	if (!recorded) {
 		if (nextKinds.size() < kMaxWalkKinds) {
 			nextKinds.push_back({ vsKey, fsKey, sig });
+			if (walkListLogsLeft > 0) {
+				walkListLogsLeft--;
+				INFO_LOG(Log::G3D, "Shader hunt: walk state %d is vs %016llX state %08X", (int)nextKinds.size(), (unsigned long long)vsKey, sig);
+			}
 		} else if (!walkFullLogged) {
 			walkFullLogged = true;
 			WARN_LOG(Log::G3D, "Shader hunt: more than %d draws with this pixel shader, the walk stops here", (int)kMaxWalkKinds);

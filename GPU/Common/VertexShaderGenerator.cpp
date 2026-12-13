@@ -1019,7 +1019,14 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		// offset goes in here, after the NDC conversion. u_stereoX is zero for every draw whose pixel
 		// shader didn't opt in, which is how the HUD stays at screen depth while lighting drawn in
 		// screen space with the same vertex shader still gets its parallax.
-		WRITE(p, "  outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * (outPos.w - u_stereoY);\n");
+		//
+		// The parallax is sep * (1 - conv / w) after the divide. A draw whose w is 1 (through mode, and
+		// anything else the CPU already projected) against a convergence tuned for the scene (some games
+		// sit at 40, 190 or 2000) reaches tens there, which throws the whole draw off screen instead of
+		// giving it parallax. Clamping the ratio keeps it visible; ordinary geometry, where conv is near
+		// or below w, is untouched.
+		WRITE(p, "  float stereoW = max(outPos.w, 1e-6);\n");
+		WRITE(p, "  outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * stereoW * clamp(1.0 - u_stereoY / stereoW, -1.0, 1.0);\n");
 	}
 
 	if (gstate_c.Use(GPU_ROUND_DEPTH_TO_16BIT)) {
