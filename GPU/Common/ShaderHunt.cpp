@@ -465,7 +465,12 @@ void SetSceneDepth(uint16_t depth) {
 	// that and then the projection gives the clip w of the surface there.
 	// Zero is nothing usable (a buffer never written, or read while clear), and neither is a transform
 	// that has not been recorded yet.
+	static int logsLeft = 12;
 	if (depth == 0 || sceneVpScaleZ == 0.0f || sceneProjZ[1] == 0.0f) {
+		if (logsLeft > 0) {
+			logsLeft--;
+			INFO_LOG(Log::G3D, "Shader hunt: depth %d has no usable transform (vpz %.2f %.2f, projz %.4f %.4f %.4f %.4f)", depth, sceneVpScaleZ, sceneVpOffsetZ, sceneProjZ[0], sceneProjZ[1], sceneProjZ[2], sceneProjZ[3]);
+		}
 		sceneDepthW = 0.0f;
 		return;
 	}
@@ -476,6 +481,10 @@ void SetSceneDepth(uint16_t depth) {
 		return;
 	}
 	const float w = (sceneProjZ[2] * sceneProjZ[1] - sceneProjZ[3] * sceneProjZ[0]) / denom;
+	if (logsLeft > 0) {
+		logsLeft--;
+		INFO_LOG(Log::G3D, "Shader hunt: depth %d -> ndc %.4f -> w %.2f (vpz %.2f %.2f, projz %.4f %.4f %.4f %.4f)", depth, ndcZ, w, sceneVpScaleZ, sceneVpOffsetZ, sceneProjZ[0], sceneProjZ[1], sceneProjZ[2], sceneProjZ[3]);
+	}
 	if (!(w > 0.01f && w < 1e5f)) {
 		sceneDepthW = 0.0f;
 		return;

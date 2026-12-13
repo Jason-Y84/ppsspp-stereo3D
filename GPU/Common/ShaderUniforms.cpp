@@ -332,15 +332,21 @@ bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTra
 	// gets exactly one separation towards the far plane: the parallax distant geometry has, and never
 	// the inverted one a small w against a scene-sized convergence produces.
 	float conv = 0.0f;
+	// What a draw following the picture's depth puts in the convergence term's place. It is a screen
+	// parallax factor rather than a clip w: the draw's own w is whatever the sprite was built with, and
+	// the offset has to land on the surface under it regardless. Negative means "use conv".
+	float depthParallax = -1.0f;
 	if (wantsOffset) {
-		if (sigWantsDepth && !hwTransform) {
-			// sep * (1 - conv / w) is the parallax the surface at clip w has, and through mode's w is
-			// 1 whatever it covers. Putting the scene's distance in conv's place gives the draw that
-			// parallax instead. Zero (no usable sample yet) falls back to the far-plane offset.
+		if (sigWantsDepth) {
+			// Sep * (1 - conv / w) is the parallax of the surface at clip w, so the distance read back
+			// from the depth buffer is where this draw has to land. Without a sample yet, conv = 0 keeps
+			// the fixed far-plane offset it had before.
 			const float w = ShaderHunt::SceneDepthW();
-			conv = w > 0.0f ? cfgConv / w : 0.0f;
-		} else {
-			conv = sigWantsStereo ? 0.0f : cfgConv;
+			if (w > 0.0f) {
+				depthParallax = cfgConv / w;
+			}
+		} else if (!sigWantsStereo) {
+			conv = cfgConv;
 		}
 	}
 	if (sigWantsStereo || sigWantsDepth) {
@@ -349,7 +355,7 @@ bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTra
 		static int logsLeft = 8;
 		if (logsLeft > 0) {
 			logsLeft--;
-			INFO_LOG(Log::G3D, "Shader hunt: draw state %08X takes the offset (sep %.3f, conv %.2f, depth %.2f, hw %d, through %d)", sig, sep, conv, ShaderHunt::SceneDepthW(), hwTransform ? 1 : 0, gstate.isModeThrough() ? 1 : 0);
+			INFO_LOG(Log::G3D, "Shader hunt: draw state %08X takes the offset (sep %.3f, conv %.2f, depth %.3f, scene w %.2f, hw %d, through %d)", sig, sep, conv, depthParallax, ShaderHunt::SceneDepthW(), hwTransform ? 1 : 0, gstate.isModeThrough() ? 1 : 0);
 		}
 	}
 
@@ -364,11 +370,12 @@ bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTra
 			cfgSep, cfgConv, m[10], m[11], m[14]);
 	}
 
-	if (vr->stereoX == sep && vr->stereoY == conv) {
+	if (vr->stereoX == sep && vr->stereoY == conv && vr->stereoDepth == depthParallax) {
 		return false;
 	}
 	vr->stereoX = sep;
 	vr->stereoY = conv;
+	vr->stereoDepth = depthParallax;
 	return true;
 }
 

@@ -113,13 +113,17 @@ struct alignas(16) UB_VS_VR {
 	float scaleX; float scaleY;  // HUD scaling.
 	// Plain stereo: per-eye horizontal separation in NDC, and the convergence plane's clip w.
 	float stereoX; float stereoY;
+	// A draw following the picture's depth instead of the convergence plane. This is the convergence
+	// its own parallax is computed from (cfgConv / w of the surface under it), which does not depend on
+	// the draw's own w; negative means the draw uses stereoY like every other one.
+	float stereoDepth = -1.0f;
 };
-static_assert(sizeof(UB_VS_VR) == 128);
+static_assert(sizeof(UB_VS_VR) == 144);
 
 static const char * const ub_vrStr =
 R"(  mat4 u_proj_lens;
   mat3x4 u_viewR;
-  float u_scaleX; float u_scaleY; float u_stereoX; float u_stereoY;
+  float u_scaleX; float u_scaleY; float u_stereoX; float u_stereoY; float u_stereoDepth;
 )";
 
 // useBufferedRendering is only used to determine the rotation uniform.

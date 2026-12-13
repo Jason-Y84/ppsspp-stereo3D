@@ -118,14 +118,24 @@ void FramebufferManagerCommon::CheckPostShaders(const DisplayLayoutConfig &confi
 }
 
 void FramebufferManagerCommon::SampleSceneDepth() {
+	static int logsLeft = 8;
 	VirtualFramebuffer *vfb = GetVFBAt(displayFramebufPtr_);
 	if (!vfb || !vfb->fbo || vfb->renderWidth <= 0 || vfb->renderHeight <= 0) {
+		if (logsLeft > 0) {
+			logsLeft--;
+			INFO_LOG(Log::G3D, "Shader hunt: no framebuffer to sample the depth from (%08x)", displayFramebufPtr_);
+		}
 		return;
 	}
 	// The middle of the picture, the point a crosshair sits on. One value is all the tagged draw needs,
 	// and a 1x1 copy is the cheapest depth readback there is.
 	uint16_t depth = 0;
-	if (ReadbackDepthbuffer(vfb->fbo, vfb->renderWidth / 2, vfb->renderHeight / 2, 1, 1, &depth, 1, 1, 1, Draw::ReadbackMode::BLOCK)) {
+	const bool ok = ReadbackDepthbuffer(vfb->fbo, vfb->renderWidth / 2, vfb->renderHeight / 2, 1, 1, &depth, 1, 1, 1, Draw::ReadbackMode::BLOCK);
+	if (!ok && logsLeft > 0) {
+		logsLeft--;
+		INFO_LOG(Log::G3D, "Shader hunt: depth readback failed (%dx%d at %d,%d)", vfb->renderWidth, vfb->renderHeight, vfb->renderWidth / 2, vfb->renderHeight / 2);
+	}
+	if (ok) {
 		ShaderHunt::SetSceneDepth(depth);
 	}
 }

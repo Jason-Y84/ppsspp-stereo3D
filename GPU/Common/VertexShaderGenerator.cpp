@@ -565,8 +565,11 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			WRITE(p, "  vec4 outPos = mul(u_proj, viewPos);\n");
 			if (useSimpleStereo && compat.shaderLanguage == GLSL_VULKAN) {
 				// Horizontal offset proportional to the depth in clip w, around the convergence
-				// plane. Zero parallax at u_stereoY, positive parallax further away.
-				WRITE(p, "  outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * (outPos.w - u_stereoY);\n");
+				// plane. Zero parallax at u_stereoY, positive parallax further away. A draw that
+				// follows the picture's depth brings its own convergence instead: that one is a
+				// screen parallax, so it is turned into this draw's clip w first.
+				WRITE(p, "  float stereoConv = u_stereoDepth >= 0.0 ? outPos.w * clamp(u_stereoDepth, 0.0, 2.0) : u_stereoY;\n");
+				WRITE(p, "  outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * (outPos.w - stereoConv);\n");
 			}
 		}
 
@@ -1024,7 +1027,8 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		// (cfgConv / w_scene), which is where it has to land. Clamping keeps a convergence tuned for the
 		// scene, which against a small w reaches tens, from throwing the whole draw off screen.
 		WRITE(p, "  float stereoW = max(outPos.w, 1e-6);\n");
-		WRITE(p, "  outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * stereoW * clamp(1.0 - u_stereoY / stereoW, -1.0, 1.0);\n");
+		WRITE(p, "  float stereoConv = u_stereoDepth >= 0.0 ? stereoW * clamp(u_stereoDepth, 0.0, 2.0) : u_stereoY;\n");
+		WRITE(p, "  outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * clamp(stereoW - stereoConv, -stereoW, stereoW);\n");
 	}
 
 	if (gstate_c.Use(GPU_ROUND_DEPTH_TO_16BIT)) {
