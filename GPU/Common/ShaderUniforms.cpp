@@ -304,7 +304,6 @@ bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTra
 	// stays at screen depth while the rest of it offsets. The state signature is the next level down:
 	// it holds one material flat when the shaders themselves are shared with something that must move.
 	const uint32_t sig = ShaderHunt::DrawStateSignature();
-	ShaderHunt::NoteDrawState(vsId, fsId, sig);
 	const bool softwareInScene = !hwTransform && psWantsStereo;
 	const bool wantsOffset = !(psWantsFlat || ShaderHunt::PsSigFlat(vsId, fsId, sig)) && (vsWantsStereo || (hwTransform ? (perspective || psWantsStereo) : softwareInScene));
 	const float sep = wantsOffset ? cfgSep : 0.0f;

@@ -171,6 +171,7 @@ void DrawEngineVulkan::DeviceRestore(Draw::DrawContext *draw) {
 
 void DrawEngineVulkan::BeginFrame() {
 	DrawEngineCommon::BeginFrame();
+	ShaderHunt::BeginFrame();
 	if (!invalidationCallbackInstalled_) {
 		draw_->SetInvalidationCallback(std::bind(&DrawEngineVulkan::Invalidate, this, std::placeholders::_1));
 		invalidationCallbackInstalled_ = true;
@@ -346,6 +347,12 @@ void DrawEngineVulkan::Flush() {
 			gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
 		}
 
+		// The shader IDs the hunt asks about are computed from pipelineState_, so the key has to be up to
+		// date before that.
+		if (prim != lastPrim_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
+			ConvertStateToVulkanKey(*framebufferManager_, shaderManager_, prim, pipelineKey_, dynState_);
+		}
+
 		// Shader hunt: dropping every draw of the hunted shader names the pass behind a wrong eye
 		// offset from the picture alone.
 		if (ShaderHunt::Visible()) {
@@ -359,9 +366,6 @@ void DrawEngineVulkan::Flush() {
 		}
 
 		if (!lastPipeline_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE) || prim != lastPrim_) {
-			if (prim != lastPrim_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
-				ConvertStateToVulkanKey(*framebufferManager_, shaderManager_, prim, pipelineKey_, dynState_);
-			}
 
 			VShaderID vshaderID;
 			FShaderID fshaderID;
@@ -516,22 +520,26 @@ void DrawEngineVulkan::Flush() {
 					gstate_c.Dirty(DIRTY_BLEND_STATE);
 				}
 			}
+			// Same reason as on the hardware transform path: the hunt reads pipelineState_, and this has
+			// to run for every software transform draw, not only when the pipeline is rebound. Two draws
+			// that differ only in their texture share a pipeline, and the second one was never asked
+			// about, so it could not be held flat.
+			if (prim != lastPrim_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
+				ConvertStateToVulkanKey(*framebufferManager_, shaderManager_, prim, pipelineKey_, dynState_);
+			}
+
+			// Shader hunt, software transform path.
+			if (ShaderHunt::Visible()) {
+				VShaderID huntVsid;
+				FShaderID huntFsid;
+				shaderManager_->GetShaderIDs(prim, dec_->VertexType(), &huntVsid, &huntFsid, pipelineState_, false, clipInfoFlags_);
+				if (ShaderHunt::Skip(huntVsid.ToUint64(), huntFsid.ToUint64())) {
+					ResetAfterSkippedDraw();
+					return;
+				}
+			}
+
 			if (!lastPipeline_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE) || prim != lastPrim_) {
-				if (prim != lastPrim_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
-					ConvertStateToVulkanKey(*framebufferManager_, shaderManager_, prim, pipelineKey_, dynState_);
-				}
-
-				// Shader hunt, software transform path.
-				if (ShaderHunt::Visible()) {
-					VShaderID huntVsid;
-					FShaderID huntFsid;
-					shaderManager_->GetShaderIDs(prim, dec_->VertexType(), &huntVsid, &huntFsid, pipelineState_, false, clipInfoFlags_);
-					if (ShaderHunt::Skip(huntVsid.ToUint64(), huntFsid.ToUint64())) {
-						ResetAfterSkippedDraw();
-						return;
-					}
-				}
-
 				VShaderID vshaderID;
 				FShaderID fshaderID;
 

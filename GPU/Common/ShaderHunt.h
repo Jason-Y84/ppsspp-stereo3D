@@ -27,31 +27,31 @@ void Key(int keyCode);
 // The readout to draw over the picture: which shader is selected, and the round it was reached in.
 const std::string &Label();
 bool Visible();
+// Starts a new frame of the draw state walk. The walk list only holds draws made since the last call,
+// so stepping onto one always holds something that is on screen.
+void BeginFrame();
 // True if this vertex shader is gated out of the stereo offset, so it is drawn at screen depth.
-// Kept in <memstick>/PSP/SYSTEM/DUMP/hunt/gates.txt, one 16-digit hex ID per line.
+// Kept in <memstick>/PSP/hunt/<GAMEID>/gates.txt, one 16-digit hex ID per line.
 bool GateVs(uint64_t vsId);
 // True if this pixel shader opted in to the stereo offset. A software transform draw (the HUD, and the
 // lighting some games draw in screen space with the very same vertex shader) gets no offset unless its
-// pixel shader asks for one. Kept in <memstick>/PSP/SYSTEM/DUMP/hunt/ps_stereo.txt.
+// pixel shader asks for one. Kept in <memstick>/PSP/hunt/<GAMEID>/ps_stereo.txt.
 bool PsWantsStereo(uint64_t fsId);
 // True if this vertex shader takes the stereo offset whatever its projection looks like. A light or a
 // decal drawn with an orthographic matrix looks like a 2D pass, and this is the finer way to say it
-// belongs in the scene. Kept in <memstick>/PSP/SYSTEM/DUMP/hunt/vs_stereo.txt.
+// belongs in the scene. Kept in <memstick>/PSP/hunt/<GAMEID>/vs_stereo.txt.
 bool VsWantsStereo(uint64_t vsId);
 // True if this pixel shader must stay flat even when its vertex shader offsets. A vertex shader is
 // often shared by draws that belong at different depths, so this holds one of them down.
-// Kept in <memstick>/PSP/SYSTEM/DUMP/hunt/ps_flat.txt. Wins over every other rule.
+// Kept in <memstick>/PSP/hunt/<GAMEID>/ps_flat.txt. Wins over every other rule.
 bool PsWantsFlat(uint64_t fsId);
-// Remembers the draw state signature of the last draw made with each pixel shader, so key 9 can take
-// the state of the material the user is looking at as the sample for its rule.
-void NoteDrawState(uint64_t vsId, uint64_t fsId, uint32_t sig);
 // True if this pixel shader was tagged flat for exactly this draw state. The next level down from the
 // shader itself: text and particles often share a pixel shader and differ only in their draw state.
-// Kept in <memstick>/PSP/SYSTEM/DUMP/hunt/ps_sig.txt as "<pixel shader key> <state signature>".
+// Kept in <memstick>/PSP/hunt/<GAMEID>/ps_sig.txt as "<vertex shader> <pixel shader> <signature>".
 bool PsSigFlat(uint64_t vsId, uint64_t fsId, uint32_t sig);
 bool PsSigFlatAny(uint64_t fsId, uint32_t sig);
 // The draw state of the draw being made right now: blend, depth, cull, texture format and the bound
-// texture. Key 9 cycles the states one shader has been seen with, so a single draw can be picked out.
+// texture. Key 9 steps through the states this shader is drawn with, one of them held flat at a time.
 uint32_t DrawStateSignature();
 // True when the draw of this shader pair is the one being hunted, so it must not be drawn. The draw
 // path tests Visible() first, as computing a draw's shader pair is not free.

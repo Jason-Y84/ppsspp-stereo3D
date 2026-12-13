@@ -76,27 +76,27 @@ struct PsSigEntry {
 };
 static std::vector<PsSigEntry> psSig;
 static bool psSigLoaded = false;
-// The draw state of the last draw made with each pixel shader, so key 9 has a sample to take.
+// The draw state of the last draw made with each pixel shader, so the readout can say whether the
+// state in front of the user is the one held flat.
 struct LastDrawState {
 	uint64_t key;
 	uint32_t sig;
 };
 static std::vector<LastDrawState> lastDraws;
 static const size_t kMaxLastDraws = 64;
-// Every distinct draw a pixel shader has been drawn with. The vertex shader is part of it: two
-// materials can share the pixel shader and its whole draw state and still come through different
-// vertex shaders, which is the case that made text and particles inseparable before.
+// The distinct draws made with the hunted pixel shader, rebuilt every frame from Skip(), which is the
+// one place every draw passes through. A list that only ever grew also held states from a scene the
+// user had already left, and stepping onto one of those held nothing flat: the draw was not on screen.
 struct DrawKind {
 	uint64_t vs;
 	uint64_t fs;
 	uint32_t sig;
 };
-static std::vector<DrawKind> drawKinds;
-static const size_t kMaxDrawKinds = 32;
+static std::vector<DrawKind> walkKinds;
+static const size_t kMaxWalkKinds = 32;
 static bool sigMode = false;
 static int sigIndex = 0;
-// Enough for a few frames' worth of walk decisions in the log, without flooding it.
-static int walkLogsLeft = 24;
+static bool walkFullLogged = false;
 
 static void BuildLabel();
 static uint64_t IdValue(const std::string &id);
@@ -289,55 +289,33 @@ static void SavePsSig() {
 	}
 }
 
-void NoteDrawState(uint64_t vsId, uint64_t fsId, uint32_t sig) {
-	const uint64_t key = PortableFSKey(fsId);
-	const uint64_t vsKey = PortableVSKey(vsId);
-	// One line per shader pair and state, so the log lists every material that shares both shaders.
-	bool seen = false;
-	for (const DrawKind &kind : drawKinds) {
-		if (kind.vs == vsKey && kind.fs == key && kind.sig == sig) {
-			seen = true;
-			break;
-		}
-	}
-	if (!seen && drawKinds.size() < kMaxDrawKinds) {
-		drawKinds.push_back({ vsKey, key, sig });
-		INFO_LOG(Log::G3D, "Shader hunt: vs %016llX ps %016llX draws with state %08X", (unsigned long long)vsKey, (unsigned long long)key, sig);
-	}
-	bool tracked = false;
-	for (LastDrawState &state : lastDraws) {
-		if (state.key == key) {
-			state.sig = sig;
-			tracked = true;
-			break;
-		}
-	}
-	if (!tracked && lastDraws.size() < kMaxLastDraws) {
-		lastDraws.push_back({ key, sig });
-	}
+void BeginFrame() {
+	walkKinds.clear();
 }
 
-// The draw states seen for the shader the hunt is looking at, in the order they were first drawn.
-static std::vector<DrawKind> SelectedKinds() {
-	std::vector<DrawKind> kinds;
-	if (index < 0 || index >= (int)ids.size()) {
-		return kinds;
-	}
-	const uint64_t key = PortableFSKey(IdValue(ids[index]));
-	for (const DrawKind &kind : drawKinds) {
-		if (kind.fs == key) {
-			kinds.push_back(kind);
+// The walk list belongs to one frame, so the readout and key 8 take it as it stands: a state that is
+// not drawn this frame is not something the user can see or pick.
+static std::vector<DrawKind> &WalkKinds() {
+	return walkKinds;
+}
+
+static void RecordLastDraw(uint64_t fsKey, uint32_t sig) {
+	for (LastDrawState &state : lastDraws) {
+		if (state.key == fsKey) {
+			state.sig = sig;
+			return;
 		}
 	}
-	return kinds;
+	if (lastDraws.size() < kMaxLastDraws) {
+		lastDraws.push_back({ fsKey, sig });
+	}
 }
 
 static void CycleSig(int delta) {
-	const std::vector<DrawKind> kinds = SelectedKinds();
-	if (kinds.empty()) {
+	if (walkKinds.empty()) {
 		return;
 	}
-	sigIndex = (sigIndex + delta + (int)kinds.size()) % (int)kinds.size();
+	sigIndex = (sigIndex + delta + (int)walkKinds.size()) % (int)walkKinds.size();
 	BuildLabel();
 }
 
@@ -416,11 +394,10 @@ static void BuildLabel() {
 	}
 	label = StringFromFormat("HUNT %s %d/%d R%d id=%s%s%s%s%s SKIP", TypePrefix(), index + 1, (int)ids.size(), round, IdToHex(ids[index]).c_str(), gated ? " GATE" : "", wantsStereo ? " STEREO" : "", flat ? " FLAT" : "", sigFlat ? " SIG" : "");
 	if (sigMode && type == SHADER_TYPE_FRAGMENT) {
-		const std::vector<DrawKind> kinds = SelectedKinds();
-		const int count = (int)kinds.size();
+		const int count = (int)walkKinds.size();
 		const int at = count > 0 && sigIndex < count ? sigIndex : 0;
-		const uint32_t shown = count > 0 ? kinds[at].sig : 0u;
-		const unsigned long long vsShown = count > 0 ? (unsigned long long)(kinds[at].vs & 0xFFFFull) : 0;
+		const uint32_t shown = count > 0 ? walkKinds[at].sig : 0u;
+		const unsigned long long vsShown = count > 0 ? (unsigned long long)(walkKinds[at].vs & 0xFFFFull) : 0;
 		// The vertex shader is part of what makes a kind distinct, so the readout shows which one this
 		// draw comes through: the two materials can share the pixel shader and still differ here.
 		label += StringFromFormat(" | WALK %d/%d vs%04llX %08X%s", at + 1, count, vsShown, shown, count > 0 && PsSigFlatAny(value, shown) ? " FLAT" : "");
@@ -444,6 +421,9 @@ static void Step(int delta) {
 		}
 	}
 	Refresh();
+	// A different pixel shader has a different set of draws, so the walk list starts again.
+	walkKinds.clear();
+	sigIndex = 0;
 	BuildLabel();
 }
 
@@ -516,6 +496,9 @@ void Key(int keyCode) {
 	case NKCODE_4:
 		if (visible) {
 			type = type == SHADER_TYPE_FRAGMENT ? SHADER_TYPE_VERTEX : SHADER_TYPE_FRAGMENT;
+			// The walk list belongs to one pixel shader, so it does not survive a change of selection.
+			walkKinds.clear();
+			sigIndex = 0;
 			Refresh();
 			BuildLabel();
 		}
@@ -574,14 +557,13 @@ void Key(int keyCode) {
 			break;
 		}
 		{
-			const std::vector<DrawKind> kinds = SelectedKinds();
-			if (sigMode && sigIndex < (int)kinds.size()) {
+			if (sigMode && sigIndex < (int)walkKinds.size()) {
 				// Inside the state walk this holds one draw flat, which is the only way to separate two
 				// draws that share the whole shader pair.
 				LoadPsSig();
-				const uint64_t vs = kinds[sigIndex].vs;
-				const uint64_t key = kinds[sigIndex].fs;
-				const uint32_t sig = kinds[sigIndex].sig;
+				const uint64_t vs = walkKinds[sigIndex].vs;
+				const uint64_t key = walkKinds[sigIndex].fs;
+				const uint32_t sig = walkKinds[sigIndex].sig;
 				auto it = std::find_if(psSig.begin(), psSig.end(), [vs, key, sig](const PsSigEntry &entry) {
 					return entry.vs == vs && entry.fs == key && entry.sig == sig;
 				});
@@ -644,10 +626,11 @@ void Key(int keyCode) {
 		}
 		sigMode = !sigMode;
 		sigIndex = 0;
-		walkLogsLeft = 24;
-		// The selected draw state is dropped from the picture, so pressing 1 and 2 shows which one is
-		// which: the text disappears, or the label does.
-		INFO_LOG(Log::G3D, "Shader hunt: draw state walk %s (%d states)", sigMode ? "on" : "off", (int)SelectedKinds().size());
+		walkKinds.clear();
+		walkFullLogged = false;
+		// The list is rebuilt from the draws made after this point, so only the material on screen now
+		// can be stepped onto.
+		INFO_LOG(Log::G3D, "Shader hunt: draw state walk %s", sigMode ? "on" : "off");
 		BuildLabel();
 		break;
 	default:
@@ -667,43 +650,49 @@ bool Skip(uint64_t vs, uint64_t fs) {
 	if (!visible || index < 0 || index >= (int)ids.size()) {
 		return false;
 	}
-	if (sigMode && type == SHADER_TYPE_FRAGMENT) {
-		// Only the selected draw is dropped. The shader pair's other draws keep drawing, which is what
-		// makes the difference visible at all.
-		const std::vector<DrawKind> kinds = SelectedKinds();
-		const uint32_t sig = DrawStateSignature();
-		const uint64_t fsKey = PortableFSKey(fs);
-		const uint64_t vsKey = PortableVSKey(vs);
-		if (walkLogsLeft > 0) {
-			walkLogsLeft--;
-			INFO_LOG(Log::G3D, "Shader hunt: walk %d/%d wants %016llX/%016llX %08X, draw is %016llX/%016llX %08X",
-				sigIndex + 1, (int)kinds.size(),
-				(unsigned long long)(sigIndex < (int)kinds.size() ? kinds[sigIndex].vs : 0),
-				(unsigned long long)(sigIndex < (int)kinds.size() ? kinds[sigIndex].fs : 0),
-				sigIndex < (int)kinds.size() ? kinds[sigIndex].sig : 0u,
-				(unsigned long long)vsKey, (unsigned long long)fsKey, sig);
-		}
-		if (sigIndex < (int)kinds.size()) {
-			const DrawKind &kind = kinds[sigIndex];
-			if (kind.fs == fsKey && kind.vs == vsKey && kind.sig == sig) {
-				return true;
-			}
-		}
-		return false;
-	}
+	const uint32_t sig = DrawStateSignature();
+	const uint64_t fsKey = PortableFSKey(fs);
+	const uint64_t vsKey = PortableVSKey(vs);
+	// The readout's SIG flag names the state of the last draw with this shader, and while the overlay
+	// is open every draw comes through here.
+	RecordLastDraw(fsKey, sig);
 	const uint64_t selected = IdValue(ids[index]);
-	if (type == SHADER_TYPE_FRAGMENT) {
+	if (type != SHADER_TYPE_FRAGMENT) {
+		// A gated shader is compiled without the stereo bit, so the readout's ID has one more bit set.
+		return (vs & ~(1ull << VS_BIT_SIMPLE_STEREO)) == (selected & ~(1ull << VS_BIT_SIMPLE_STEREO));
+	}
+	if (!sigMode) {
 		return fs == selected;
 	}
-	// A gated shader is compiled without the stereo bit, so the readout's ID has one more bit set.
-	return (vs & ~(1ull << VS_BIT_SIMPLE_STEREO)) == (selected & ~(1ull << VS_BIT_SIMPLE_STEREO));
+	// Only the selected draw is dropped, so the difference between two draws of the same shader shows.
+	if (fsKey != PortableFSKey(selected)) {
+		return false;
+	}
+	const bool skip = sigIndex < (int)walkKinds.size() && walkKinds[sigIndex].vs == vsKey && walkKinds[sigIndex].sig == sig;
+	bool recorded = false;
+	for (const DrawKind &kind : walkKinds) {
+		if (kind.vs == vsKey && kind.sig == sig) {
+			recorded = true;
+			break;
+		}
+	}
+	if (!recorded) {
+		if (walkKinds.size() < kMaxWalkKinds) {
+			walkKinds.push_back({ vsKey, fsKey, sig });
+		} else if (!walkFullLogged) {
+			walkFullLogged = true;
+			WARN_LOG(Log::G3D, "Shader hunt: more than %d draws with this pixel shader, the walk stops here", (int)kMaxWalkKinds);
+		}
+	}
+	return skip;
 }
 
 void Reset() {
 	visible = false;
 	sigMode = false;
 	sigIndex = 0;
-	drawKinds.clear();
+	walkKinds.clear();
+	walkFullLogged = false;
 	lastDraws.clear();
 	type = SHADER_TYPE_FRAGMENT;
 	index = -1;
