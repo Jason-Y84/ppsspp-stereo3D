@@ -34,6 +34,7 @@
 
 #include "GPU/GPUState.h"
 #include "GPU/Common/FragmentShaderGenerator.h"
+#include "GPU/Common/ShaderHunt.h"
 #include "GPU/Common/VertexShaderGenerator.h"
 #include "GPU/Vulkan/ShaderManagerVulkan.h"
 #include "GPU/Vulkan/DrawEngineVulkan.h"
@@ -238,7 +239,13 @@ uint64_t ShaderManagerVulkan::UpdateUniforms(bool useBufferedRendering, bool pix
 		// each time, and a value changed in the pause menu has to reach the next draw: relying on the
 		// change detection alone means a change that didn't get pushed is also never pushed again, since
 		// the buffer already holds the new numbers.
-		StereoUpdateUniforms(&uniforms_->ub_vr);
+		// A software transform draw takes the offset only when its pixel shader opted in: the HUD and
+		// the lighting some games draw in screen space share the very same vertex shader there.
+		const bool hwTransform = lastVSID_.Bit(VS_BIT_USE_HW_TRANSFORM);
+		const bool psWantsStereo = ShaderHunt::PsWantsStereo(lastFSID_.ToUint64());
+		const bool vsWantsStereo = ShaderHunt::VsWantsStereo(lastVSID_.ToUint64());
+		const bool psWantsFlat = ShaderHunt::PsWantsFlat(lastFSID_.ToUint64());
+		StereoUpdateUniforms(&uniforms_->ub_vr, hwTransform, psWantsStereo, vsWantsStereo, psWantsFlat);
 		dirty |= DIRTY_BASE_UNIFORMS;
 	}
 	gstate_c.CleanUniforms();

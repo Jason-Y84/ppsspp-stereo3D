@@ -1014,6 +1014,14 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 	// Convert to NDC space, using the framebuffer offset and (inverse size * 2) stored in u_xywh.
 	WRITE(p, "  outPos.xy = (((outPos.xy + u_xywh.xy) * u_xywh.zw) - vec2(1.0, 1.0)) * outPos.w;\n");
 
+	if (useSimpleStereo && !useHWTransform && compat.shaderLanguage == GLSL_VULKAN) {
+		// These vertices arrive already projected (through mode, or the CPU transformed them), so the
+		// offset goes in here, after the NDC conversion. u_stereoX is zero for every draw whose pixel
+		// shader didn't opt in, which is how the HUD stays at screen depth while lighting drawn in
+		// screen space with the same vertex shader still gets its parallax.
+		WRITE(p, "  outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * (outPos.w - u_stereoY);\n");
+	}
+
 	if (gstate_c.Use(GPU_ROUND_DEPTH_TO_16BIT)) {
 		// Actually 15-bit. Truncate here fixes Afterburner (similarly to the min/max clipping above).
 		// Possibly this should only be 15-bit in transformed mode? Full 16 in through? needs hardware testing.

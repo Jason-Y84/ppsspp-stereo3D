@@ -103,6 +103,7 @@
     <ClInclude Include="..\..\GPU\Common\PostShader.h" />
     <ClInclude Include="..\..\GPU\Common\ReinterpretFramebuffer.h" />
     <ClInclude Include="..\..\GPU\Common\ShaderCommon.h" />
+    <ClInclude Include="..\..\GPU\Common\ShaderHunt.h" />
     <ClInclude Include="..\..\GPU\Common\ShaderId.h" />
     <ClInclude Include="..\..\GPU\Common\ShaderUniforms.h" />
     <ClInclude Include="..\..\GPU\Common\SoftwareLighting.h" />
@@ -174,6 +175,7 @@
     <ClCompile Include="..\..\GPU\Common\PostShader.cpp" />
     <ClCompile Include="..\..\GPU\Common\ReinterpretFramebuffer.cpp" />
     <ClCompile Include="..\..\GPU\Common\ShaderCommon.cpp" />
+    <ClCompile Include="..\..\GPU\Common\ShaderHunt.cpp" />
     <ClCompile Include="..\..\GPU\Common\ShaderId.cpp" />
     <ClCompile Include="..\..\GPU\Common\ShaderUniforms.cpp" />
     <ClCompile Include="..\..\GPU\Common\SoftwareTransformCommon.cpp" />

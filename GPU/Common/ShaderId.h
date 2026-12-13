@@ -78,6 +78,17 @@ static inline VShaderBit operator +(VShaderBit bit, int i) {
 	return VShaderBit((int)bit + i);
 }
 
+// Bits that record what the host GPU can do, or a driver workaround, rather than what the game asked
+// for. Two devices with different capabilities give the same draw a different ID, so the rules the
+// shader hunt saves leave these bits out: a rule recorded on one machine then matches the same draw on
+// another platform, with nothing for the user to redo.
+static constexpr uint64_t VS_BIT_DEVICE_MASK =
+	(1ull << VS_BIT_FS_MINMAX_DISCARD) |
+	(1ull << VS_BIT_FS_DEPTH_CLAMP) |
+	(1ull << VS_BIT_LIGHT_UBERSHADER) |
+	(1ull << VS_BIT_VERTEX_RANGE_CULLING) |
+	(1ull << VS_BIT_SCREEN_LINEAR);
+
 enum FShaderBit : uint8_t {
 	FS_BIT_CLEARMODE = 0,
 	FS_BIT_DO_TEXTURE = 1,
@@ -121,6 +132,32 @@ enum FShaderBit : uint8_t {
 
 static inline FShaderBit operator +(FShaderBit bit, int i) {
 	return FShaderBit((int)bit + i);
+}
+
+// See VS_BIT_DEVICE_MASK. Texture clamping, the blend and logic op replacements, the stencil-to-alpha
+// replacement and frame buffer fetch are all chosen from what the driver can do, and never from the
+// game's own state.
+static constexpr uint64_t FS_BIT_DEVICE_MASK =
+	(1ull << FS_BIT_SHADER_TEX_CLAMP) |
+	(1ull << FS_BIT_CLAMP_S) |
+	(1ull << FS_BIT_CLAMP_T) |
+	(0xFull << FS_BIT_REPLACE_ALPHA_WITH_STENCIL_TYPE) |
+	(0x3ull << FS_BIT_SIMULATE_LOGIC_OP_TYPE) |
+	(0x7ull << FS_BIT_REPLACE_BLEND) |
+	(1ull << FS_BIT_TEST_DISCARD_TO_ZERO) |
+	(1ull << FS_BIT_NO_DEPTH_CANNOT_DISCARD_STENCIL) |
+	(0xFull << FS_BIT_REPLACE_LOGIC_OP) |
+	(1ull << FS_BIT_SHADER_DEPTH_EQUAL) |
+	(1ull << FS_BIT_USE_FRAMEBUFFER_FETCH) |
+	(1ull << FS_BIT_DEPTH_TEST_NEVER) |
+	(1ull << FS_BIT_TRUNCATE_BILINEAR);
+
+static inline uint64_t PortableVSKey(uint64_t id) {
+	return id & ~VS_BIT_DEVICE_MASK;
+}
+
+static inline uint64_t PortableFSKey(uint64_t id) {
+	return id & ~FS_BIT_DEVICE_MASK;
 }
 
 struct ShaderID {

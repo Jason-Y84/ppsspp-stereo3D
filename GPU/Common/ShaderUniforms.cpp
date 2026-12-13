@@ -278,33 +278,47 @@ void VRUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr, uint64_t dirtyUniforms)
 	}
 }
 
-bool StereoUpdateUniforms(UB_VS_VR *vr) {
+bool StereoUpdateUniforms(UB_VS_VR *vr, bool hwTransform, bool psWantsStereo, bool vsWantsStereo, bool psWantsFlat) {
 	// Leave 2D and orthographic projection alone, like Dolphin does. For a perspective projection both
 	// clip z and clip w depend on view z; an orthographic one puts the depth in w's place instead, and
 	// through mode has neither. Which slot holds which coefficient depends on how the game built the
 	// matrix (the PSP stores row-vector, a 4x4 built for OpenGL is transposed), so this looks for the
 	// two coefficients rather than assuming one arrangement.
 	const float *m = gstate.projMatrix;
-	float sep = 0.0f;
-	float conv = 0.0f;
-	if (fabsf(m[14]) > 1e-6f && fabsf(m[11]) > 1e-6f) {
-		// The convergence plane is a distance, the way Eden does it: the offset the shader applies is
-		// sep * (1 - conv / w), so a conv in clip w units puts the zero-parallax plane at that depth.
-		// Solving it out of the projection instead (1.0.16 and earlier) meant the setting swept a
-		// fraction of the depth range, which for some games moved the plane by almost nothing.
-		conv = g_Config.fStereoConvergence;
-		sep = g_Config.bStereoSwapEyes ? -g_Config.fStereoSeparation : g_Config.fStereoSeparation;
+	const bool perspective = fabsf(m[14]) > 1e-6f && fabsf(m[11]) > 1e-6f;
+	// The convergence plane is a distance, the way Eden does it: the offset the shader applies is
+	// sep * (1 - conv / w), so a conv in clip w units puts the zero-parallax plane at that depth.
+	// Solving it out of the projection instead (1.0.16 and earlier) meant the setting swept a
+	// fraction of the depth range, which for some games moved the plane by almost nothing.
+	const float cfgSep = g_Config.bStereoSwapEyes ? -g_Config.fStereoSeparation : g_Config.fStereoSeparation;
+	const float cfgConv = g_Config.fStereoConvergence;
+	// A software transform draw reads w out of the vertex data, so the shape of the projection at that
+	// moment says nothing about the depth it is drawn at; the pixel shader opting in says it belongs in
+	// the scene. Everything else on that path is the HUD and stays flat.
+	// The opt-in covers a hardware transform draw the same way: a light or a decal drawn in screen space
+	// with an orthographic matrix looks like a 2D pass, but the pixel shader says it is in the scene.
+	// A vertex shader tagged in the hunt list takes the offset whatever the projection says: it is the
+	// finer key, since the pixel shader list would also catch every other draw that uses that shader.
+	// A pixel shader tagged flat wins over all of it, which is how one draw of a shared vertex shader
+	// stays at screen depth while the rest of it offsets.
+	const bool softwareInScene = !hwTransform && psWantsStereo;
+	const bool wantsOffset = !psWantsFlat && (vsWantsStereo || (hwTransform ? (perspective || psWantsStereo) : softwareInScene));
+	const float sep = wantsOffset ? cfgSep : 0.0f;
+	const float conv = wantsOffset ? cfgConv : 0.0f;
+
+	// Logged when the setting changes, not when a draw turns the offset off: that flips every frame
+	// wherever a 2D pass sits between the 3D ones.
+	static float loggedSep = 1e9f;
+	static float loggedConv = 1e9f;
+	if (wantsOffset && (loggedSep != cfgSep || loggedConv != cfgConv)) {
+		loggedSep = cfgSep;
+		loggedConv = cfgConv;
+		INFO_LOG(Log::G3D, "Stereo: separation %.4f, convergence %.2f (proj %.4f %.4f %.4f)",
+			cfgSep, cfgConv, m[10], m[11], m[14]);
 	}
 
 	if (vr->stereoX == sep && vr->stereoY == conv) {
 		return false;
-	}
-	// Logged on change only: without the projection's numbers there is no telling a matrix that isn't
-	// perspective from one whose coefficients sit in the other slots, and separation 0 means neither eye
-	// gets an offset at all.
-	if (vr->stereoX != sep || vr->stereoY != conv) {
-		INFO_LOG(Log::G3D, "Stereo: separation %.4f, convergence %.2f (proj %.4f %.4f %.4f)",
-			sep, conv, m[10], m[11], m[14]);
 	}
 	vr->stereoX = sep;
 	vr->stereoY = conv;

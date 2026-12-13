@@ -153,6 +153,24 @@ $msbuild = "$installPath\MSBuild\Current\Bin\MSBuild.exe"
 - **A stale binary lies consistently.** After a `git stash` cycle that touched a header, do a
   `/t:Rebuild`; when bisecting a behavioural change, confirm the binary actually changed before you
   believe the result.
+
+### Deploying a Windows build (this fork)
+
+Every deploy ships **both** architectures to **both** destinations. A 64-bit-only copy has been missed
+before, so treat a missing Win32 binary as a failed deploy:
+
+| Architecture | Binary | Copied to |
+|---|---|---|
+| x64 | `PPSSPPWindows64.exe` | `releases/windows/` and `G:\Program Files\PPSSPP\` |
+| Win32 | `PPSSPPWindows.exe` | the same two places |
+
+- `G:\Program Files\PPSSPP\` is the copy that actually runs, and its memstick - so
+  `PSP/SYSTEM/DUMP/hunt/` and the per-game configs - lives there, not next to the repo.
+- Asset changes (`assets/shaders/*.fsh` and the like) have to be copied to both `assets` trees too. An
+  exe-only deploy leaves the old shaders running with the new code.
+- Check `Get-Process -Name PPSSPPWindows*` first: a running instance holds the exe and the copy fails.
+- Build both with `/p:Configuration=Release` and `/t:PPSSPPWindows`, once with `/p:Platform=x64` and once
+  with `/p:Platform=Win32`.
 - **If a savestate fails to load, first suspect the branch, not the loader.** Either your branch is
   behind the build that made the state (rebase it on `origin/master` and rebuild), or the state was
   made on a branch that hasn't been merged yet. Only once you've ruled out both is it a savestate

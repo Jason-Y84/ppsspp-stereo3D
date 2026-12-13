@@ -356,12 +356,23 @@ static std::string ReadShaderSrc(const Path &filename) {
 	return src;
 }
 
+bool PresentationCommon::WantStereoPresentation() const {
+	// The same condition as GPU_USE_SIMPLE_STEREO_PERSPECTIVE, but read from the settings of the moment.
+	// That feature bit is worked out once, when the backend starts, which can happen before the game's
+	// own config (stereo is a per-game setting) is in effect.
+	return !IsVREnabled() && !g_Config.bForceVR && g_Config.bStereoRendering && draw_->GetDeviceCaps().multiViewSupported;
+}
+
 // Note: called on resize and settings changes.
 // Also takes care of making sure the appropriate stereo shader is compiled.
 bool PresentationCommon::UpdatePostShader(const DisplayLayoutConfig &config) {
 	DestroyStereoShader();
 
-	if (gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE)) {
+	// The stereo shader is looked up in the same list the configured post shaders come from, and this
+	// runs before anything else has had a chance to fill it, so load it here first.
+	ReloadAllPostShaderInfo(draw_);
+
+	if (WantStereoPresentation()) {
 		const ShaderInfo *stereoShaderInfo = GetPostShaderInfo(g_Config.sStereoToMonoShader);
 		if (stereoShaderInfo) {
 			bool result = CompilePostShader(stereoShaderInfo, &stereoPipeline_);
@@ -376,7 +387,6 @@ bool PresentationCommon::UpdatePostShader(const DisplayLayoutConfig &config) {
 
 	std::vector<const ShaderInfo *> shaderInfo;
 	if (!g_Config.vPostShaderNames.empty()) {
-		ReloadAllPostShaderInfo(draw_);
 		shaderInfo = GetFullPostShadersChain(g_Config.vPostShaderNames);
 	}
 
@@ -818,8 +828,17 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	// GLES can have the shader fail later, shader->failed / shader->error.
 	// This should auto-disable usePostShader_ and call ShowPostShaderError().
 
+	// The post shader source is read through the VFS, and the stereo setting can arrive after this object
+	// was built, so the shader can be missing for a whole session. Try again until it is there, at most
+	// once a second so a shader that really does not compile doesn't rebuild every frame.
+	if (!stereoPipeline_ && WantStereoPresentation() && time_now_d() - lastStereoRetry_ > 1.0) {
+		lastStereoRetry_ = time_now_d();
+		WARN_LOG(Log::G3D, "Stereo presentation shader missing, rebuilding it");
+		UpdatePostShader(config);
+	}
+
 	bool useNearest = flags & OutputFlags::NEAREST;
-	bool useStereo = gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE) && stereoPipeline_ != nullptr;  // TODO: Also check that the backend has support for it.
+	bool useStereo = WantStereoPresentation() && stereoPipeline_ != nullptr;  // TODO: Also check that the backend has support for it.
 	// Post shaders output one layer, which would show the left eye's view to both.
 	const bool vrStereo = UseVRStereoSource();
 
@@ -1243,7 +1262,7 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 	vrPresentationMode_ = -1;
 #endif
 	bool useNearest = outputFlags_ & OutputFlags::NEAREST;
-	bool useStereo = gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE) && stereoPipeline_ != nullptr;  // TODO: Also check that the backend has support for it.
+	bool useStereo = WantStereoPresentation() && stereoPipeline_ != nullptr;  // TODO: Also check that the backend has support for it.
 	const bool vrStereo = UseVRStereoSource();
 
 	const bool usePostShader = usePostShader_ && !useStereo && !vrStereo && !(outputFlags_ & (OutputFlags::RB_SWIZZLE | OutputFlags::NO_POST_SHADER));
@@ -1382,7 +1401,7 @@ void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &co
 		// twice too large, so every eye is rendered at four times the pixels it can show.
 		int outputWidth = PSP_CoreParameter().pixelWidth;
 		int outputHeight = PSP_CoreParameter().pixelHeight;
-		if (gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE)) {
+		if (WantStereoPresentation()) {
 			if (g_Config.sStereoToMonoShader == "TopAndBottom") {
 				outputHeight /= 2;
 			} else {

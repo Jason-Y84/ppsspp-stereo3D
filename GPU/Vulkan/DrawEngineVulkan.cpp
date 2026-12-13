@@ -36,6 +36,7 @@
 #include "GPU/Common/SoftwareTransformCommon.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/ShaderUniforms.h"
+#include "GPU/Common/ShaderHunt.h"
 #include "GPU/Vulkan/DrawEngineVulkan.h"
 #include "GPU/Vulkan/TextureCacheVulkan.h"
 #include "GPU/Vulkan/ShaderManagerVulkan.h"
@@ -345,6 +346,18 @@ void DrawEngineVulkan::Flush() {
 			gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
 		}
 
+		// Shader hunt: dropping every draw of the hunted shader names the pass behind a wrong eye
+		// offset from the picture alone.
+		if (ShaderHunt::Visible()) {
+			VShaderID huntVsid;
+			FShaderID huntFsid;
+			shaderManager_->GetShaderIDs(prim, dec_->VertexType(), &huntVsid, &huntFsid, pipelineState_, true, cpuClip.ShaderFlags(clipInfoFlags_));
+			if (ShaderHunt::Skip(huntVsid.ToUint64(), huntFsid.ToUint64())) {
+				ResetAfterSkippedDraw();
+				return;
+			}
+		}
+
 		if (!lastPipeline_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE) || prim != lastPrim_) {
 			if (prim != lastPrim_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
 				ConvertStateToVulkanKey(*framebufferManager_, shaderManager_, prim, pipelineKey_, dynState_);
@@ -506,6 +519,17 @@ void DrawEngineVulkan::Flush() {
 			if (!lastPipeline_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE) || prim != lastPrim_) {
 				if (prim != lastPrim_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
 					ConvertStateToVulkanKey(*framebufferManager_, shaderManager_, prim, pipelineKey_, dynState_);
+				}
+
+				// Shader hunt, software transform path.
+				if (ShaderHunt::Visible()) {
+					VShaderID huntVsid;
+					FShaderID huntFsid;
+					shaderManager_->GetShaderIDs(prim, dec_->VertexType(), &huntVsid, &huntFsid, pipelineState_, false, clipInfoFlags_);
+					if (ShaderHunt::Skip(huntVsid.ToUint64(), huntFsid.ToUint64())) {
+						ResetAfterSkippedDraw();
+						return;
+					}
 				}
 
 				VShaderID vshaderID;

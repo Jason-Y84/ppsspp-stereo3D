@@ -120,6 +120,9 @@
     <ClInclude Include="Common\ShaderCommon.h">
       <Filter>Common</Filter>
     </ClInclude>
+    <ClInclude Include="Common\ShaderHunt.h">
+      <Filter>Common</Filter>
+    </ClInclude>
     <ClInclude Include="Common\GPUStateUtils.h">
       <Filter>Common</Filter>
     </ClInclude>
@@ -450,6 +453,9 @@
       <Filter>D3D11</Filter>
     </ClCompile>
     <ClCompile Include="Common\ShaderCommon.cpp">
+      <Filter>Common</Filter>
+    </ClCompile>
+    <ClCompile Include="Common\ShaderHunt.cpp">
       <Filter>Common</Filter>
     </ClCompile>
     <ClCompile Include="Vulkan\FramebufferManagerVulkan.cpp">

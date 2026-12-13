@@ -274,6 +274,7 @@
     <ClInclude Include="Common\Overlay.h" />
     <ClInclude Include="Common\PresentationCommon.h" />
     <ClInclude Include="Common\ShaderCommon.h" />
+    <ClInclude Include="Common\ShaderHunt.h" />
     <ClInclude Include="Common\ShaderId.h" />
     <ClInclude Include="Common\ShaderUniforms.h" />
     <ClInclude Include="Common\SoftwareTransformCommon.h" />
@@ -382,6 +383,7 @@
     <ClCompile Include="Common\Overlay.cpp" />
     <ClCompile Include="Common\PresentationCommon.cpp" />
     <ClCompile Include="Common\ShaderCommon.cpp" />
+    <ClCompile Include="Common\ShaderHunt.cpp" />
     <ClCompile Include="Common\ShaderId.cpp" />
     <ClCompile Include="Common\ShaderUniforms.cpp" />
     <ClCompile Include="Common\SplineCommon.cpp" />

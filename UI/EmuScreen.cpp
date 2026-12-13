@@ -63,6 +63,7 @@ using namespace std::placeholders;
 #include "Core/System.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/PresentationCommon.h"
+#include "GPU/Common/ShaderHunt.h"
 #include "GPU/GPUState.h"
 #include "GPU/GPUCommon.h"
 #include "Core/MIPS/MIPS.h"
@@ -545,6 +546,7 @@ EmuScreen::~EmuScreen() {
 
 	// TODO: We need to somehow handle exit callbacks here, too.
 
+	ShaderHunt::Reset();
 	Achievements::UnloadGame();
 	PSP_Shutdown(true);
 
@@ -1266,6 +1268,16 @@ bool EmuScreen::key(const KeyInput &key) {
 			gameBoot_->Stop();
 		}
 		return true;
+	}
+	// Shader hunt readout: keys 0-8 are ours while it's up, and key 0 turns it on. The numpad works
+	// too, which is the hand that is free while the other one holds the gamepad.
+	const bool huntKey = (key.keyCode >= NKCODE_0 && key.keyCode <= NKCODE_8) ||
+		(key.keyCode >= NKCODE_NUMPAD_0 && key.keyCode <= NKCODE_NUMPAD_8);
+	if ((key.flags & KeyInputFlags::DOWN) && huntKey) {
+		ShaderHunt::Key(key.keyCode);
+		if (key.keyCode == NKCODE_0 || key.keyCode == NKCODE_NUMPAD_0 || ShaderHunt::Visible()) {
+			return true;
+		}
 	}
 	// Don't type the chat hotkey into the chat it just opened.
 	if ((key.flags & KeyInputFlags::CHAR) && time_now_d() < ignoreCharsUntil_) {
@@ -2061,6 +2073,17 @@ ScreenRenderFlags EmuScreen::render(ScreenRenderMode mode) {
 		SetVRAppMode(VRAppMode::VR_DIALOG_MODE);
 	} else {
 		SetVRAppMode(screenManager()->topScreen() == this ? VRAppMode::VR_GAME_MODE : VRAppMode::VR_DIALOG_MODE);
+	}
+
+	// The shader hunt readout goes over the picture, not through g_OSD: on-screen messages are
+	// dropped while a game runs.
+	if (ShaderHunt::Visible()) {
+		draw->SetViewport(viewport);
+		draw->SetScissorRect(0, 0, g_display.pixel_xres, g_display.pixel_yres);
+		UIContext &dc = *screenManager()->getUIContext();
+		dc.Begin();
+		dc.DrawText(dc.GetTheme().uiFont, ShaderHunt::Label(), 8.0f, 8.0f, 0xFFFFFFFF);
+		dc.Flush();
 	}
 
 	// renderImDebugger();

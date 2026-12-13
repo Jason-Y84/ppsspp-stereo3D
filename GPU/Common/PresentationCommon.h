@@ -165,6 +165,9 @@ public:
 	}
 
 	bool UpdatePostShader(const DisplayLayoutConfig &config);
+	// Whether this session should present left and right eye side by side, read from the current settings
+	// rather than from the GPU features, which are only worked out when the backend starts.
+	bool WantStereoPresentation() const;
 
 	void BeginFrame(const DisplayLayoutConfig &config) {
 		if (restorePostShader_) {
@@ -249,6 +252,8 @@ protected:
 	
 	Draw::Pipeline *stereoPipeline_ = nullptr;
 	ShaderInfo *stereoShaderInfo_ = nullptr;
+	// Throttles the rebuild of a stereo shader that could not be made yet.
+	double lastStereoRetry_ = 0.0;
 
 	int previousIndex_ = 0;
 	PostShaderUniforms previousUniforms_{};

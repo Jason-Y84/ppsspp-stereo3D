@@ -126,6 +126,8 @@ set(GPU_SOURCES
 	Common/ShaderUniforms.h
 	Common/ShaderCommon.cpp
 	Common/ShaderCommon.h
+	Common/ShaderHunt.cpp
+	Common/ShaderHunt.h
 	Common/SplineCommon.cpp
 	Common/SplineCommon.h
 	Common/StencilCommon.cpp

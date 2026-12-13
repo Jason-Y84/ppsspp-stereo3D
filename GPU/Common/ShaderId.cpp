@@ -11,6 +11,7 @@
 #include "GPU/GPU.h"
 #include "GPU/GPUState.h"
 #include "GPU/Common/GPUStateUtils.h"
+#include "GPU/Common/ShaderHunt.h"
 #include "GPU/Common/ShaderId.h"
 #include "GPU/Common/ShaderUniforms.h"
 #include "GPU/Common/VertexDecoderCommon.h"
@@ -94,7 +95,10 @@ void ComputeVertexShaderID(VShaderID *id_out, u32 vertType, bool useHWTransform,
 	id.SetBit(VS_BIT_IS_THROUGH, isModeThrough);
 	id.SetBit(VS_BIT_VERTEX_RANGE_CULLING, vertexRangeCulling);
 
-	if (!isModeThrough && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+	if (gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+		// Through mode gets it too: the generator emits the offset there as well, so that a pixel shader
+		// can opt in (lighting and decals some games draw in screen space). StereoUpdateUniforms zeroes
+		// u_stereoX for every other draw, which is why the HUD stays flat.
 		id.SetBit(VS_BIT_SIMPLE_STEREO);
 	}
 
@@ -173,6 +177,11 @@ void ComputeVertexShaderID(VShaderID *id_out, u32 vertType, bool useHWTransform,
 
 	// These two bits cannot be combined, otherwise havoc occurs. We get reports that indicate this happened somehow... "ERROR: 0:14: 'u_proj' : undeclared identifier"
 	_dbg_assert_msg_(!id.Bit(VS_BIT_USE_HW_TRANSFORM) || !id.Bit(VS_BIT_IS_THROUGH), "Can't have both THROUGH and USE_HW_TRANSFORM together!");
+
+	// A gated shader is meant to stay at screen depth, so drop the bit there too.
+	if (id.Bit(VS_BIT_SIMPLE_STEREO) && ShaderHunt::GateVs(id.ToUint64())) {
+		id.SetBit(VS_BIT_SIMPLE_STEREO, false);
+	}
 
 	*id_out = id;
 }
