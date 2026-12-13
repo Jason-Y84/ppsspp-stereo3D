@@ -35,8 +35,12 @@ struct PostShaderUniforms {
 	float time[4];
 	float timeDelta[4];
 	float setting[4];
-	float video; float pad[3];
-	float vr;
+	// Matches the block the shader translator declares, so these land where the shader reads them.
+	float video; float vr; float pad[2];
+	// The part of the texture the presented quad covers: (u0, v0, u1, v1). Not 0..1 when the
+	// displayed framebuffer is wider than the 480 the display shows, which the stereo shaders
+	// need to know to split the screen between the eyes.
+	float uvRange[4];
 	// Used on Direct3D9.
 	float gl_HalfPixel[4];
 };
@@ -248,6 +252,8 @@ protected:
 
 	int previousIndex_ = 0;
 	PostShaderUniforms previousUniforms_{};
+	// The texture rect the presented quad covers, for the stereo shaders to map the screen to one eye.
+	float presentUV_[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
 
 	Draw::Texture *srcTexture_ = nullptr;
 	Draw::Framebuffer *srcFramebuffer_ = nullptr;

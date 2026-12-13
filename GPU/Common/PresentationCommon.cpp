@@ -463,6 +463,7 @@ bool PresentationCommon::CompilePostShader(const ShaderInfo *shaderInfo, Draw::P
 		{ "u_setting", 5, 5, UniformType::FLOAT4, offsetof(PostShaderUniforms, setting) },
 		{ "u_video", 6, 6, UniformType::FLOAT1, offsetof(PostShaderUniforms, video) },
 		{ "u_vr", 7, 7, UniformType::FLOAT1, offsetof(PostShaderUniforms, vr) },
+		{ "u_uvRange", 8, 8, UniformType::FLOAT4, offsetof(PostShaderUniforms, uvRange) },
 	} };
 
 	Draw::Pipeline *pipeline = CreatePipeline({ vs, fs }, true, &postShaderDesc);
@@ -857,9 +858,11 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	static bool lastStereo = false;
 	static bool lastFullWidth = false;
 	if (useStereo != lastStereo || fullWidthStereo != lastFullWidth) {
-		INFO_LOG(Log::G3D, "Stereo output: stereo=%d fullWidth=%d (%s), rotation %d, stretch %d -> %.0fx%.0f at %.0f,%.0f of %dx%d",
+		// The uv rect is how much of the framebuffer's width the game's 480 columns are, which the
+		// stereo shaders need to put the eyes in the right halves. Not 0..1 for a 512-wide buffer.
+		INFO_LOG(Log::G3D, "Stereo output: stereo=%d fullWidth=%d (%s), rotation %d, stretch %d -> %.0fx%.0f at %.0f,%.0f of %dx%d, uv %.4f,%.4f-%.4f,%.4f",
 			useStereo, fullWidthStereo, g_Config.sStereoToMonoShader.c_str(), (int)g_display.rotation, config.bDisplayStretch,
-			rc_.w, rc_.h, rc_.x, rc_.y, pixelWidth, pixelHeight);
+			rc_.w, rc_.h, rc_.x, rc_.y, pixelWidth, pixelHeight, u0, v0, u1, v1);
 		lastStereo = useStereo;
 		lastFullWidth = fullWidthStereo;
 	}
@@ -888,6 +891,10 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 		finalU1 = 1.0f;
 		finalV1 = 1.0f;
 	}
+	presentUV_[0] = finalU0;
+	presentUV_[1] = finalV0;
+	presentUV_[2] = finalU1;
+	presentUV_[3] = finalV1;
 
 	// Our vertex buffer is split into three parts, with four vertices each:
 	// 0-3: The final blit vertices (needs to handle cropping the input ONLY if post-processing is not enabled)
@@ -1301,6 +1308,10 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 		previousUniforms_ = uniforms;
 	} else if (useStereo) {
 		CalculatePostShaderUniforms(lastWidth, lastHeight, (int)rc_.w, (int)rc_.h, stereoShaderInfo_, &uniforms);
+		// The quad's texture coordinates span the displayed part of the framebuffer, which is only
+		// 0..1 when the framebuffer is 480x272. The shader split the screen between the eyes from
+		// these, so it needs them to find the halves.
+		memcpy(uniforms.uvRange, presentUV_, sizeof(uniforms.uvRange));
 		draw_->UpdateDynamicUniformBuffer(&uniforms, sizeof(uniforms));
 		previousUniforms_ = uniforms;
 	} else {

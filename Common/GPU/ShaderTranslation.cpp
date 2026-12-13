@@ -77,6 +77,7 @@ cbuffer data : register(b0) {
 	float4 u_setting;
 	float u_video;
 	float u_vr;
+	float4 u_uvRange;
 };
 )";
 
@@ -95,6 +96,7 @@ layout (std140, set = 0, binding = 0) uniform Data {
 	vec4 u_setting;
 	float u_video;
 	float u_vr;
+	vec4 u_uvRange;
 };
 )";
 
