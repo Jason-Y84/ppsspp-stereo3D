@@ -244,6 +244,8 @@ u32 GPU_Vulkan::CheckGPUFeatures() const {
 	} else if (g_Config.bStereoRendering && draw_->GetDeviceCaps().multiViewSupported) {
 		features |= GPU_USE_SINGLE_PASS_STEREO;
 		features |= GPU_USE_SIMPLE_STEREO_PERSPECTIVE;
+	} else if (g_Config.bStereoRendering) {
+		WARN_LOG(Log::G3D, "Stereo rendering is on, but this device has no multiview, so the game stays mono.");
 	}
 
 	// Attempt to workaround #17386

@@ -448,6 +448,8 @@ protected:
 	bool displayResized_ = false;
 	bool renderResized_ = false;
 	bool configChanged_ = false;
+	// The stereo setting the feature flags were last computed with.
+	bool stereoRenderingFlags_ = false;
 	DrawType lastDraw_ = DRAW_UNKNOWN;
 	GEPrimitiveType lastPrim_ = GE_PRIM_INVALID;
 

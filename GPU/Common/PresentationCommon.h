@@ -77,8 +77,16 @@ void SetOverrideScreenFrame(const Bounds *bounds);
 void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, float origW, float origH, const FRect &frame, int rotation, DeviceOrientation outputOrientation);
 // On the primary output.
 void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, float origW, float origH, const FRect &frame, int rotation);
+// Which way the stereo output shader splits the pair. None is a shader that combines the eyes into one
+// picture (anaglyph and the like); the two halves then stay inside the 480x272 picture.
+enum class StereoOutputLayout {
+	None,
+	SideBySide,
+	TopAndBottom,
+};
+StereoOutputLayout GetStereoOutputLayout();
 // Where each eye's copy of the UI goes when the game is in stereo: the picture area of the output split
-// in two, in dp (pixels times the dp scale). Returns 2.
+// in two along that axis, in dp (pixels times the dp scale). Returns 2.
 int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, bool fullWidth, float dpScaleX, float dpScaleY, Bounds *views);
 
 namespace Draw {

@@ -231,15 +231,35 @@ void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, fl
 	}
 }
 
+StereoOutputLayout GetStereoOutputLayout() {
+	// A half-SBS (or half-TAB) display reads each half as one eye's whole picture, so a pair meant for one
+	// has to fill the output. The mono-combining shaders keep the letterbox, so the pair stays inside the
+	// 480x272 picture for someone looking at a normal monitor.
+	if (g_Config.sStereoToMonoShader == "SideBySide") {
+		return StereoOutputLayout::SideBySide;
+	}
+	if (g_Config.sStereoToMonoShader == "TopAndBottom") {
+		return StereoOutputLayout::TopAndBottom;
+	}
+	return StereoOutputLayout::None;
+}
+
 int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, bool fullWidth, float dpScaleX, float dpScaleY, Bounds *views) {
 	// The same area the game's picture gets (see RunPostshaderPasses), on this output.
 	FRect area = GetScreenFrame(config.bIgnoreScreenInsets, output);
-	if (!fullWidth) {
+	const StereoOutputLayout layout = GetStereoOutputLayout();
+	if (!fullWidth && layout == StereoOutputLayout::None) {
 		FRect picture;
 		CalculateDisplayOutputRect(config, &picture, 480.0f, 272.0f, area, config.iInternalScreenRotation, output.orientation);
 		area = picture;
 	}
 	// The stereo shader puts one eye in each half of that.
+	if (layout == StereoOutputLayout::TopAndBottom) {
+		const float halfHeight = area.h * 0.5f;
+		views[0] = Bounds(area.x * dpScaleX, area.y * dpScaleY, area.w * dpScaleX, halfHeight * dpScaleY);
+		views[1] = Bounds(area.x * dpScaleX, (area.y + halfHeight) * dpScaleY, area.w * dpScaleX, halfHeight * dpScaleY);
+		return 2;
+	}
 	const float halfWidth = area.w * 0.5f;
 	views[0] = Bounds(area.x * dpScaleX, area.y * dpScaleY, halfWidth * dpScaleX, area.h * dpScaleY);
 	views[1] = Bounds((area.x + halfWidth) * dpScaleX, area.y * dpScaleY, halfWidth * dpScaleX, area.h * dpScaleY);
@@ -345,6 +365,7 @@ bool PresentationCommon::UpdatePostShader(const DisplayLayoutConfig &config) {
 		const ShaderInfo *stereoShaderInfo = GetPostShaderInfo(g_Config.sStereoToMonoShader);
 		if (stereoShaderInfo) {
 			bool result = CompilePostShader(stereoShaderInfo, &stereoPipeline_);
+			INFO_LOG(Log::G3D, "Stereo presentation shader '%s' %s", g_Config.sStereoToMonoShader.c_str(), result ? "compiled" : "failed to compile");
 			if (result) {
 				stereoShaderInfo_ = new ShaderInfo(*stereoShaderInfo);
 			}
@@ -764,6 +785,11 @@ bool PresentationCommon::BindSource(int binding, bool bindStereo) {
 				return true;
 			} else {
 				// Single layer. This might be from a post shader and those don't yet support stereo.
+				static bool warnedSingleLayer = false;
+				if (!warnedSingleLayer) {
+					warnedSingleLayer = true;
+					WARN_LOG(Log::G3D, "Stereo is on but the presented framebuffer has %d layer(s), so one eye is shown.", srcFramebuffer_->Layers());
+				}
 				draw_->BindFramebufferAsTexture(srcFramebuffer_, binding, Draw::Aspect::COLOR_BIT, 0);
 				return false;
 			}
@@ -816,8 +842,9 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	// Full-width stereo gives each eye the whole output: one eye per half, with no letterbox inside the
 	// half. AR glasses take each half as the complete image for that eye, so anything less leaves the
 	// picture floating in the middle of the eye. An output that takes the game from the primary always
-	// gets that layout; the setting only decides it on the primary itself.
-	bool fullWidthStereo = useStereo && (g_Config.bStereoFullWidth || hasOutputOverride_);
+	// gets that layout, and so does a side-by-side or top-and-bottom pair, since those are only ever read
+	// by a display that takes one half per eye; the setting decides it for the combining shaders.
+	bool fullWidthStereo = useStereo && (g_Config.bStereoFullWidth || hasOutputOverride_ || GetStereoOutputLayout() != StereoOutputLayout::None);
 	float srcW = 480.0f;
 	float srcH = 272.0f;
 	if (fullWidthStereo) {

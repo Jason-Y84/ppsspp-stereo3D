@@ -407,6 +407,13 @@ GPUCommonHW::~GPUCommonHW() {
 // Called once per frame. Might also get called during the pause screen
 // if "transparent".
 void GPUCommonHW::CheckConfigChanged(const DisplayLayoutConfig &config) {
+	// Stereo rendering is a per-game setting, and loading a game's config doesn't post a config-changed
+	// message: a game whose config turns it on keeps the flags computed for the previous screen, so the
+	// game is drawn in one eye while the UI (which reads the config directly) splits in two.
+	if (g_Config.bStereoRendering != stereoRenderingFlags_) {
+		stereoRenderingFlags_ = g_Config.bStereoRendering;
+		configChanged_ = true;
+	}
 	if (configChanged_) {
 		ClearCacheNextFrame();
 		gstate_c.SetUseFlags(CheckGPUFeatures());

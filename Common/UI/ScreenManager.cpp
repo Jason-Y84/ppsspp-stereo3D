@@ -91,7 +91,9 @@ void ScreenManager::ProcessInputEvent(const QueuedEvent &event) {
 		// With the UI drawn once per eye, either copy works: map the touch back through the squeeze of the
 		// view it landed in, which is the coordinate space the UI is laid out in.
 		if (uiStereoViews_ > 1 && !(touch.flags & TouchInputFlags::RELEASE_ALL)) {
-			const Bounds &eye = uiViewBounds_[touch.x >= uiViewBounds_[1].x ? 1 : 0];
+			// Either eye's half, which for top-and-bottom is the lower one rather than the right one.
+			const bool inSecond = touch.x >= uiViewBounds_[1].x && touch.y >= uiViewBounds_[1].y;
+			const Bounds &eye = uiViewBounds_[inSecond ? 1 : 0];
 			touch.x = (touch.x - eye.x) * g_display.dp_xres / eye.w;
 			touch.y = (touch.y - eye.y) * g_display.dp_yres / eye.h;
 		}
@@ -478,8 +480,23 @@ ScreenRenderFlags ScreenManager::Render(std::function<void()> afterPreRender) {
 	draw_->SetTargetSize(g_display.pixel_xres, g_display.pixel_yres);
 
 	if (!stack_.empty()) {
+		// The menu screens squeeze themselves into each eye, but the background screen is a plain
+		// full-screen image drawn once, so it spanned both eyes. Give it the same squeeze, one copy per
+		// eye, before the screens above it.
+		const bool splitBackground = uiStereoViews_ > 1 && backgroundScreen_ != nullptr;
+		if (splitBackground) {
+			for (int view = 0; view < uiStereoViews_; view++) {
+				BeginUIView(view);
+				flags |= backgroundScreen_->render(ScreenRenderMode::FIRST);
+				EndUIView();
+			}
+		}
+
 		// OK, now we iterate backwards over our little pile of collected screens.
 		for (int i = (int)layers.size() - 1; i >= 0; i--) {
+			if (splitBackground && layers[i] == backgroundScreen_) {
+				continue;
+			}
 			ScreenRenderMode mode = ScreenRenderMode::DEFAULT;
 			if (i == (int)layers.size() - 1) {
 				// Bottom.
