@@ -42,6 +42,17 @@ bool VsWantsStereo(uint64_t vsId);
 // often shared by draws that belong at different depths, so this holds one of them down.
 // Kept in <memstick>/PSP/SYSTEM/DUMP/hunt/ps_flat.txt. Wins over every other rule.
 bool PsWantsFlat(uint64_t fsId);
+// Remembers the draw state signature of the last draw made with each pixel shader, so key 9 can take
+// the state of the material the user is looking at as the sample for its rule.
+void NoteDrawState(uint64_t vsId, uint64_t fsId, uint32_t sig);
+// True if this pixel shader was tagged flat for exactly this draw state. The next level down from the
+// shader itself: text and particles often share a pixel shader and differ only in their draw state.
+// Kept in <memstick>/PSP/SYSTEM/DUMP/hunt/ps_sig.txt as "<pixel shader key> <state signature>".
+bool PsSigFlat(uint64_t vsId, uint64_t fsId, uint32_t sig);
+bool PsSigFlatAny(uint64_t fsId, uint32_t sig);
+// The draw state of the draw being made right now: blend, depth, cull, texture format and the bound
+// texture. Key 9 cycles the states one shader has been seen with, so a single draw can be picked out.
+uint32_t DrawStateSignature();
 // True when the draw of this shader pair is the one being hunted, so it must not be drawn. The draw
 // path tests Visible() first, as computing a draw's shader pair is not free.
 bool Skip(uint64_t vs, uint64_t fs);

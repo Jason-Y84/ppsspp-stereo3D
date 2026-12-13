@@ -25,12 +25,15 @@
 #include "Common/Input/KeyCodes.h"
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
+#include "Core/System.h"
+#include "Core/ELF/ParamSFO.h"
 #include "Core/Util/PathUtil.h"
 #include "GPU/Common/ShaderCommon.h"
 #include "GPU/Common/ShaderHunt.h"
 #include "GPU/Common/ShaderId.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"
+#include "GPU/GPUState.h"
 
 namespace ShaderHunt {
 
@@ -61,29 +64,97 @@ static bool vsStereoLoaded = false;
 // often shared by things that belong at different depths, so this is the way to hold one of them flat.
 static std::vector<uint64_t> psFlat;
 static bool psFlatLoaded = false;
+// Pixel shaders held flat for one draw state only. Text and particles sharing a pixel shader is the
+// case: the shader cannot tell them apart, their blend and depth state can.
+// One draw held flat: the shader pair plus its draw state. Text and particles sharing a pixel shader
+// is the case, and they often differ only in the vertex shader they come through, so that is part of
+// the key as well.
+struct PsSigEntry {
+	uint64_t vs;
+	uint64_t fs;
+	uint32_t sig;
+};
+static std::vector<PsSigEntry> psSig;
+static bool psSigLoaded = false;
+// The draw state of the last draw made with each pixel shader, so key 9 has a sample to take.
+struct LastDrawState {
+	uint64_t key;
+	uint32_t sig;
+};
+static std::vector<LastDrawState> lastDraws;
+static const size_t kMaxLastDraws = 64;
+// Every distinct draw a pixel shader has been drawn with. The vertex shader is part of it: two
+// materials can share the pixel shader and its whole draw state and still come through different
+// vertex shaders, which is the case that made text and particles inseparable before.
+struct DrawKind {
+	uint64_t vs;
+	uint64_t fs;
+	uint32_t sig;
+};
+static std::vector<DrawKind> drawKinds;
+static const size_t kMaxDrawKinds = 32;
+static bool sigMode = false;
+static int sigIndex = 0;
+// Enough for a few frames' worth of walk decisions in the log, without flooding it.
+static int walkLogsLeft = 24;
+
+static void BuildLabel();
+static uint64_t IdValue(const std::string &id);
+
+uint32_t DrawStateSignature() {
+	uint32_t sig = 0;
+	sig |= (uint32_t)gstate.getBlendEq();
+	sig |= (uint32_t)gstate.getBlendFuncA() << 3;
+	sig |= (uint32_t)gstate.getBlendFuncB() << 7;
+	sig |= (gstate.isDepthTestEnabled() ? 1u : 0u) << 11;
+	sig |= (gstate.isDepthWriteEnabled() ? 1u : 0u) << 12;
+	sig |= (uint32_t)gstate.getDepthTestFunction() << 13;
+	sig |= (uint32_t)gstate.getCullMode() << 16;
+	sig |= (uint32_t)gstate.getTextureFormat() << 17;
+	sig |= (gstate.isAlphaTestEnabled() ? 1u : 0u) << 21;
+	// Two materials can match on every piece of state above and still come from different textures,
+	// which is exactly the case for text drawn over a particle effect. The bound texture is mixed in
+	// rather than packed, since its address is 24 bits by itself.
+	const uint32_t tex = (uint32_t)(gstate.getTextureAddress(0) >> 4) ^
+		((uint32_t)gstate.getTextureWidth(0) << 8) ^ ((uint32_t)gstate.getTextureHeight(0) << 16);
+	sig ^= tex * 2654435761u;
+	return sig;
+}
 
 static const char *TypePrefix() {
 	return type == SHADER_TYPE_FRAGMENT ? "PS" : "VS";
 }
 
-static Path GatesDir() {
-	return GetSysDirectory(DIRECTORY_DUMP) / "hunt";
+// One folder per game. A shader key is only meaningful for the game that produced it, and two games
+// can easily use the same key: a shared file would let the second game's rule replace the first one's,
+// or silently hold a draw flat in a game it was never meant for.
+static std::string GameSuffix() {
+	const std::string id = g_paramSFO.GetDiscID();
+	return id.empty() ? std::string("none") : id;
+}
+
+static Path HuntDir() {
+	return GetSysDirectory(DIRECTORY_PSP) / "hunt" / GameSuffix();
 }
 
 static Path GatesPath() {
-	return GatesDir() / "gates.txt";
+	return HuntDir() / "gates.txt";
 }
 
 static Path PsStereoPath() {
-	return GatesDir() / "ps_stereo.txt";
+	return HuntDir() / "ps_stereo.txt";
 }
 
 static Path VsStereoPath() {
-	return GatesDir() / "vs_stereo.txt";
+	return HuntDir() / "vs_stereo.txt";
 }
 
 static Path PsFlatPath() {
-	return GatesDir() / "ps_flat.txt";
+	return HuntDir() / "ps_flat.txt";
+}
+
+static Path PsSigPath() {
+	return HuntDir() / "ps_sig.txt";
 }
 
 // One 16-digit hex ID per line. Read once, rewritten whenever a key toggles an entry.
@@ -112,7 +183,7 @@ static void LoadIds(const Path &path, bool *loaded, std::vector<uint64_t> *list,
 }
 
 static void SaveIds(const Path &path, const std::vector<uint64_t> &list) {
-	File::CreateFullPath(GatesDir());
+	File::CreateFullPath(HuntDir());
 	std::string text;
 	for (uint64_t id : list) {
 		text += StringFromFormat("%016llX\n", (unsigned long long)id);
@@ -175,6 +246,137 @@ bool PsWantsFlat(uint64_t fsId) {
 	return std::find(psFlat.begin(), psFlat.end(), PortableFSKey(fsId)) != psFlat.end();
 }
 
+// "<16 hex key> <8 hex signature>" per line. Not the plain ID list: a rule is about one material.
+static void LoadPsSig() {
+	if (psSigLoaded) {
+		return;
+	}
+	psSigLoaded = true;
+	std::string text;
+	if (!File::ReadTextFileToString(PsSigPath(), &text)) {
+		return;
+	}
+	size_t pos = 0;
+	while (pos < text.size()) {
+		size_t end = text.find_first_of("\r\n", pos);
+		if (end == std::string::npos) {
+			end = text.size();
+		}
+		const std::string line = text.substr(pos, end - pos);
+		pos = end + 1;
+		const char *p = line.c_str();
+		char *keyEnd = nullptr;
+		char *sigEnd = nullptr;
+		const unsigned long long vs = strtoull(p, &keyEnd, 16);
+		const unsigned long long fs = strtoull(keyEnd, &sigEnd, 16);
+		const unsigned long long sig = strtoull(sigEnd, nullptr, 16);
+		if (keyEnd && sigEnd && keyEnd != p && sigEnd != keyEnd) {
+			psSig.push_back({ (uint64_t)vs, (uint64_t)fs, (uint32_t)sig });
+		}
+	}
+	INFO_LOG(Log::G3D, "Shader hunt: %d pixel shader states kept flat", (int)psSig.size());
+}
+
+static void SavePsSig() {
+	const Path path = PsSigPath();
+	File::CreateFullPath(HuntDir());
+	std::string text;
+	for (const PsSigEntry &entry : psSig) {
+		text += StringFromFormat("%016llX %016llX %08llX\n", (unsigned long long)entry.vs, (unsigned long long)entry.fs, (unsigned long long)entry.sig);
+	}
+	if (!File::WriteStringToFile(true, text, path)) {
+		WARN_LOG(Log::G3D, "Shader hunt: failed to write %s", path.ToCString().c_str());
+	}
+}
+
+void NoteDrawState(uint64_t vsId, uint64_t fsId, uint32_t sig) {
+	const uint64_t key = PortableFSKey(fsId);
+	const uint64_t vsKey = PortableVSKey(vsId);
+	// One line per shader pair and state, so the log lists every material that shares both shaders.
+	bool seen = false;
+	for (const DrawKind &kind : drawKinds) {
+		if (kind.vs == vsKey && kind.fs == key && kind.sig == sig) {
+			seen = true;
+			break;
+		}
+	}
+	if (!seen && drawKinds.size() < kMaxDrawKinds) {
+		drawKinds.push_back({ vsKey, key, sig });
+		INFO_LOG(Log::G3D, "Shader hunt: vs %016llX ps %016llX draws with state %08X", (unsigned long long)vsKey, (unsigned long long)key, sig);
+	}
+	bool tracked = false;
+	for (LastDrawState &state : lastDraws) {
+		if (state.key == key) {
+			state.sig = sig;
+			tracked = true;
+			break;
+		}
+	}
+	if (!tracked && lastDraws.size() < kMaxLastDraws) {
+		lastDraws.push_back({ key, sig });
+	}
+}
+
+// The draw states seen for the shader the hunt is looking at, in the order they were first drawn.
+static std::vector<DrawKind> SelectedKinds() {
+	std::vector<DrawKind> kinds;
+	if (index < 0 || index >= (int)ids.size()) {
+		return kinds;
+	}
+	const uint64_t key = PortableFSKey(IdValue(ids[index]));
+	for (const DrawKind &kind : drawKinds) {
+		if (kind.fs == key) {
+			kinds.push_back(kind);
+		}
+	}
+	return kinds;
+}
+
+static void CycleSig(int delta) {
+	const std::vector<DrawKind> kinds = SelectedKinds();
+	if (kinds.empty()) {
+		return;
+	}
+	sigIndex = (sigIndex + delta + (int)kinds.size()) % (int)kinds.size();
+	BuildLabel();
+}
+
+// False when no draw with this shader has been seen yet, which is what key 9 needs to say.
+static bool LastDrawStateOf(uint64_t fsId, uint32_t *sig) {
+	const uint64_t key = PortableFSKey(fsId);
+	for (const LastDrawState &state : lastDraws) {
+		if (state.key == key) {
+			*sig = state.sig;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool PsSigFlat(uint64_t vsId, uint64_t fsId, uint32_t sig) {
+	LoadPsSig();
+	const uint64_t vs = PortableVSKey(vsId);
+	const uint64_t key = PortableFSKey(fsId);
+	for (const PsSigEntry &entry : psSig) {
+		if (entry.vs == vs && entry.fs == key && entry.sig == sig) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The same check without the vertex shader, for the readout only: it has no draw to ask about.
+bool PsSigFlatAny(uint64_t fsId, uint32_t sig) {
+	LoadPsSig();
+	const uint64_t key = PortableFSKey(fsId);
+	for (const PsSigEntry &entry : psSig) {
+		if (entry.fs == key && entry.sig == sig) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // DebugGetShaderIDs returns the raw bytes of the 64-bit shader ID, not text.
 static std::string IdToHex(const std::string &id) {
 	uint64_t value = 0;
@@ -205,7 +407,24 @@ static void BuildLabel() {
 	const bool gated = type == SHADER_TYPE_VERTEX && GateVs(value);
 	const bool wantsStereo = type == SHADER_TYPE_FRAGMENT ? PsWantsStereo(value) : VsWantsStereo(value);
 	const bool flat = type == SHADER_TYPE_FRAGMENT && PsWantsFlat(value);
-	label = StringFromFormat("HUNT %s %d/%d R%d id=%s%s%s%s SKIP", TypePrefix(), index + 1, (int)ids.size(), round, IdToHex(ids[index]).c_str(), gated ? " GATE" : "", wantsStereo ? " STEREO" : "", flat ? " FLAT" : "");
+	// SIG means the state of the last draw with this shader is the one held flat, which is what key 9
+	// records: not the whole shader, only the material in front of the user when the key was pressed.
+	bool sigFlat = false;
+	if (type == SHADER_TYPE_FRAGMENT) {
+		uint32_t sig = 0;
+		sigFlat = LastDrawStateOf(value, &sig) && PsSigFlatAny(value, sig);
+	}
+	label = StringFromFormat("HUNT %s %d/%d R%d id=%s%s%s%s%s SKIP", TypePrefix(), index + 1, (int)ids.size(), round, IdToHex(ids[index]).c_str(), gated ? " GATE" : "", wantsStereo ? " STEREO" : "", flat ? " FLAT" : "", sigFlat ? " SIG" : "");
+	if (sigMode && type == SHADER_TYPE_FRAGMENT) {
+		const std::vector<DrawKind> kinds = SelectedKinds();
+		const int count = (int)kinds.size();
+		const int at = count > 0 && sigIndex < count ? sigIndex : 0;
+		const uint32_t shown = count > 0 ? kinds[at].sig : 0u;
+		const unsigned long long vsShown = count > 0 ? (unsigned long long)(kinds[at].vs & 0xFFFFull) : 0;
+		// The vertex shader is part of what makes a kind distinct, so the readout shows which one this
+		// draw comes through: the two materials can share the pixel shader and still differ here.
+		label += StringFromFormat(" | WALK %d/%d vs%04llX %08X%s", at + 1, count, vsShown, shown, count > 0 && PsSigFlatAny(value, shown) ? " FLAT" : "");
+	}
 }
 
 static void Step(int delta) {
@@ -241,7 +460,7 @@ static void DumpSelected() {
 	}
 	const std::string desc = gpu->DebugGetShaderString(id, type, SHADER_STRING_SHORT_DESC);
 
-	const Path dir = GetSysDirectory(DIRECTORY_DUMP) / "hunt";
+	const Path dir = HuntDir();
 	File::CreateFullPath(dir);
 	const char *prefix = type == SHADER_TYPE_FRAGMENT ? "ps" : "vs";
 	const Path sourcePath = dir / StringFromFormat("%s_%s.glsl", prefix, hex.c_str());
@@ -273,12 +492,20 @@ void Key(int keyCode) {
 		break;
 	case NKCODE_1:
 		if (visible) {
-			Step(-1);
+			if (sigMode) {
+				CycleSig(-1);
+			} else {
+				Step(-1);
+			}
 		}
 		break;
 	case NKCODE_2:
 		if (visible) {
-			Step(1);
+			if (sigMode) {
+				CycleSig(1);
+			} else {
+				Step(1);
+			}
 		}
 		break;
 	case NKCODE_3:
@@ -347,6 +574,28 @@ void Key(int keyCode) {
 			break;
 		}
 		{
+			const std::vector<DrawKind> kinds = SelectedKinds();
+			if (sigMode && sigIndex < (int)kinds.size()) {
+				// Inside the state walk this holds one draw flat, which is the only way to separate two
+				// draws that share the whole shader pair.
+				LoadPsSig();
+				const uint64_t vs = kinds[sigIndex].vs;
+				const uint64_t key = kinds[sigIndex].fs;
+				const uint32_t sig = kinds[sigIndex].sig;
+				auto it = std::find_if(psSig.begin(), psSig.end(), [vs, key, sig](const PsSigEntry &entry) {
+					return entry.vs == vs && entry.fs == key && entry.sig == sig;
+				});
+				const bool added = it == psSig.end();
+				if (added) {
+					psSig.push_back({ vs, key, sig });
+				} else {
+					psSig.erase(it);
+				}
+				SavePsSig();
+				INFO_LOG(Log::G3D, "Shader hunt: %d draw states kept flat (%s, state %08X)", (int)psSig.size(), added ? "added" : "removed", sig);
+				BuildLabel();
+				break;
+			}
 			LoadIds(PsFlatPath(), &psFlatLoaded, &psFlat, "pixel shaders kept out of the stereo offset");
 			const uint64_t key = PortableFSKey(IdValue(ids[index]));
 			const bool added = ToggleId(&psFlat, key);
@@ -384,6 +633,23 @@ void Key(int keyCode) {
 			BuildLabel();
 		}
 		break;
+	case NKCODE_9:
+		if (!visible) {
+			break;
+		}
+		if (type != SHADER_TYPE_FRAGMENT || index < 0 || index >= (int)ids.size()) {
+			// Walking the draws of one shader needs a pixel shader selected.
+			WARN_LOG(Log::G3D, "Shader hunt: picking one draw apart is per pixel shader, press 4 to switch");
+			break;
+		}
+		sigMode = !sigMode;
+		sigIndex = 0;
+		walkLogsLeft = 24;
+		// The selected draw state is dropped from the picture, so pressing 1 and 2 shows which one is
+		// which: the text disappears, or the label does.
+		INFO_LOG(Log::G3D, "Shader hunt: draw state walk %s (%d states)", sigMode ? "on" : "off", (int)SelectedKinds().size());
+		BuildLabel();
+		break;
 	default:
 		break;
 	}
@@ -401,6 +667,30 @@ bool Skip(uint64_t vs, uint64_t fs) {
 	if (!visible || index < 0 || index >= (int)ids.size()) {
 		return false;
 	}
+	if (sigMode && type == SHADER_TYPE_FRAGMENT) {
+		// Only the selected draw is dropped. The shader pair's other draws keep drawing, which is what
+		// makes the difference visible at all.
+		const std::vector<DrawKind> kinds = SelectedKinds();
+		const uint32_t sig = DrawStateSignature();
+		const uint64_t fsKey = PortableFSKey(fs);
+		const uint64_t vsKey = PortableVSKey(vs);
+		if (walkLogsLeft > 0) {
+			walkLogsLeft--;
+			INFO_LOG(Log::G3D, "Shader hunt: walk %d/%d wants %016llX/%016llX %08X, draw is %016llX/%016llX %08X",
+				sigIndex + 1, (int)kinds.size(),
+				(unsigned long long)(sigIndex < (int)kinds.size() ? kinds[sigIndex].vs : 0),
+				(unsigned long long)(sigIndex < (int)kinds.size() ? kinds[sigIndex].fs : 0),
+				sigIndex < (int)kinds.size() ? kinds[sigIndex].sig : 0u,
+				(unsigned long long)vsKey, (unsigned long long)fsKey, sig);
+		}
+		if (sigIndex < (int)kinds.size()) {
+			const DrawKind &kind = kinds[sigIndex];
+			if (kind.fs == fsKey && kind.vs == vsKey && kind.sig == sig) {
+				return true;
+			}
+		}
+		return false;
+	}
 	const uint64_t selected = IdValue(ids[index]);
 	if (type == SHADER_TYPE_FRAGMENT) {
 		return fs == selected;
@@ -411,6 +701,10 @@ bool Skip(uint64_t vs, uint64_t fs) {
 
 void Reset() {
 	visible = false;
+	sigMode = false;
+	sigIndex = 0;
+	drawKinds.clear();
+	lastDraws.clear();
 	type = SHADER_TYPE_FRAGMENT;
 	index = -1;
 	round = 0;
@@ -420,6 +714,12 @@ void Reset() {
 	gatesLoaded = false;
 	psStereo.clear();
 	psStereoLoaded = false;
+	vsStereo.clear();
+	vsStereoLoaded = false;
+	psFlat.clear();
+	psFlatLoaded = false;
+	psSig.clear();
+	psSigLoaded = false;
 	label.clear();
 }
 

@@ -16,15 +16,24 @@ description: 在模拟器里实现"运行时给着色器打标记、按键即生
 
 | 集合 | 含义 | 文件 |
 |---|---|---|
-| `gates` | 顶点着色器：不要应用该效果 | `<dump>/hunt/gates.txt` |
-| `psStereo` | 像素着色器：强制应用该效果 | `<dump>/hunt/ps_stereo.txt` |
-| `vsStereo` | 顶点着色器：强制应用该效果（粒度更细） | `<dump>/hunt/vs_stereo.txt` |
-| `psFlat` | 像素着色器：即使顶点着色器要偏移，这一个也保持平面 | `<dump>/hunt/ps_flat.txt` |
+| `gates` | 顶点着色器：不要应用该效果 | `<psp>/hunt/<GAMEID>/gates.txt` |
+| `psStereo` | 像素着色器：强制应用该效果 | `<psp>/hunt/<GAMEID>/ps_stereo.txt` |
+| `vsStereo` | 顶点着色器：强制应用该效果（粒度更细） | `<psp>/hunt/<GAMEID>/vs_stereo.txt` |
+| `psFlat` | 像素着色器：即使顶点着色器要偏移，这一个也保持平面 | `<psp>/hunt/<GAMEID>/ps_flat.txt` |
+| `psSig` | 像素着色器 + **绘制状态签名**：只让这一种画法保持平面 | `<psp>/hunt/<GAMEID>/ps_sig.txt` |
 
 存盘格式：纯文本，一行一个 16 位十六进制键，无表头无注释。空文件 = 空集合（不是错误）。
 
+目录在 memstick 的 `PSP/hunt/` 下，和 `SAVEDATA`、`SYSTEM` 这些并列，每个游戏一个以 DiscID 命名的子目录
+（没有 DiscID 时用 `none`）。键只对产生它的那个游戏有意义，分目录才不会让第二个游戏的规则覆盖第一个。
+
 ```cpp
-static Path HuntDir() { return GetSysDirectory(DIRECTORY_DUMP) / "hunt"; }
+static std::string GameSuffix() {
+	const std::string id = g_paramSFO.GetDiscID();
+	return id.empty() ? std::string("none") : id;
+}
+
+static Path HuntDir() { return GetSysDirectory(DIRECTORY_PSP) / "hunt" / GameSuffix(); }
 static Path GatesPath() { return HuntDir() / "gates.txt"; }
 
 // 惰性加载：每个进程只读一次，用 loaded 标志守住
@@ -104,9 +113,27 @@ static inline uint64_t PortableFSKey(uint64_t id) { return id & ~FS_BIT_DEVICE_M
 | `5` | 顶点：加入/移出 `gates`（保持平面） |
 | `6` | 像素：加入/移出 `psStereo`（强制应用） |
 | `7` | 顶点：加入/移出 `vsStereo`（强制应用，粒度比 `6` 细） |
-| `8` | 像素：加入/移出 `psFlat`（保持平面，**优先级最高**） |
+| `8` | 像素：加入/移出 `psFlat`（保持平面）；在 `9` 的遍历模式里则是"把当前这一种 draw 保持平面" |
+| `9` | 像素：进入/退出**draw 遍历模式**（同 PS 的每一种 draw 状态依次被跳过，`1`/`2` 切换） |
 
-优先级（后判定者胜）：`psFlat` > `vsStereo` > `psStereo` > 默认判据（透视/2D）。
+优先级（后判定者胜）：`psSig` > `psFlat` > `vsStereo` > `psStereo` > 默认判据（透视/2D）。
+
+### 状态签名（`9` 键）
+
+着色器这一层有时分不开：文字和粒子共用同一个 PS，一个该动、一个该平。它们能分的是**绘制状态**：
+
+```
+签名 = 混合方程 | 源混合因子 | 目标混合因子 | 深度测试 | 深度写入 | 深度比较 | 剔除 | 贴图格式 | alpha test
+```
+
+`9` 的做法不是"抓最近的样本"（那样同一个 PS 每帧都画的两批永远只会命中后画的那一批），而是**遍历**：
+
+1. 按 `9` 进入遍历模式，标签显示 `| WALK 1/3 1A2C00F1`；
+2. 当前选中的那种 draw **被跳过不画**，所以画面上会少一样东西——一眼就能确认"是不是它"；
+3. 按 `1`/`2` 换下一种，直到消失的正是要保平的那个；
+4. 按 `8` 把这一种 draw 标成平面（标签出现 `FLAT`），再按 `9` 退出遍历。
+
+`1`/`2` 在非遍历模式下仍然是切换着色器，互不冲突。
 
 同一着色器同时在"要"和"不要"两个列表里时，加入新列表会把旧列表里的同名键删掉，避免自相矛盾。
 
@@ -156,9 +183,9 @@ dirty |= DIRTY_BASE_UNIFORMS;   // 必须每次 draw 都推，不能只在"值�
    而且 OSD 上标记还在（因为内存里已生效），极难发现。传目录，并在写失败时打 WARN。
 2. **0 字节文件是正常的**，表示集合为空；不要据此判断"没生成"。
 3. **文件只在进程启动时读一次**：手工改文件必须重启；用按键改是即时生效。
-4. **目录必须先存在**：只拷文件过去时，目标机器的 `hunt` 目录要手工建好。
-5. **规则是全局的**：不同游戏命中同一个键会互相影响。要长期用就按游戏分文件
-   （`gates_<GAMEID>.txt`）。
+4. **目录必须先存在**：只拷文件过去时，目标机器的 `hunt/<GAMEID>` 目录要手工建好。
+5. **规则必须按游戏隔离**：不同游戏命中同一个键会互相影响，共用一个文件时后一个游戏的写入
+   会覆盖前一个。按 DiscID 分目录（本项目做法），键就只对它自己的游戏生效。
 6. **键依赖代码里的位布局**：以后增删 ID 位会让旧规则全部失效（方向是"不生效"，不会乱套）。
 7. **`5` 只作用于顶点着色器**、**`6` 只作用于像素着色器**，按错模式要给出提示（写日志/OSD）。
 8. **要确认效果是否真的送出去**，在 OSD 上给出"这个着色器有没有该功能位"的状态位

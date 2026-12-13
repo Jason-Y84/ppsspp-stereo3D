@@ -165,7 +165,7 @@ before, so treat a missing Win32 binary as a failed deploy:
 | Win32 | `PPSSPPWindows.exe` | the same two places |
 
 - `G:\Program Files\PPSSPP\` is the copy that actually runs, and its memstick - so
-  `PSP/SYSTEM/DUMP/hunt/` and the per-game configs - lives there, not next to the repo.
+  `PSP/hunt/<GAMEID>/` (the shader hunt rules) and the per-game configs - lives there, not next to the repo.
 - Asset changes (`assets/shaders/*.fsh` and the like) have to be copied to both `assets` trees too. An
   exe-only deploy leaves the old shaders running with the new code.
 - Check `Get-Process -Name PPSSPPWindows*` first: a running instance holds the exe and the copy fails.

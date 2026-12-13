@@ -131,7 +131,7 @@ void VRUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr, uint64_t dirtyUniforms)
 // Fills the plain stereo separation and convergence. Returns true if they changed. A software transform
 // draw gets the offset only when its pixel shader opted in (ShaderHunt::PsWantsStereo); the HUD there
 // shares the vertex shader with what does want it, so the pixel shader is what tells them apart.
-bool StereoUpdateUniforms(UB_VS_VR *vr, bool hwTransform, bool psWantsStereo, bool vsWantsStereo, bool psWantsFlat);
+bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTransform, bool psWantsStereo, bool vsWantsStereo, bool psWantsFlat);
 // Whether a draw looks like part of the HUD, which VR scales down to keep in view.
 bool GuessVRDrawingHUD(bool is2D, bool flatScreen);
 

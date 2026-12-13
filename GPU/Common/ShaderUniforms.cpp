@@ -15,6 +15,7 @@
 #include "GPU/GPUState.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/GPUStateUtils.h"
+#include "GPU/Common/ShaderHunt.h"
 #include "GPU/Common/TransformCommon.h"
 #include "GPU/Math3D.h"
 
@@ -278,7 +279,7 @@ void VRUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr, uint64_t dirtyUniforms)
 	}
 }
 
-bool StereoUpdateUniforms(UB_VS_VR *vr, bool hwTransform, bool psWantsStereo, bool vsWantsStereo, bool psWantsFlat) {
+bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTransform, bool psWantsStereo, bool vsWantsStereo, bool psWantsFlat) {
 	// Leave 2D and orthographic projection alone, like Dolphin does. For a perspective projection both
 	// clip z and clip w depend on view z; an orthographic one puts the depth in w's place instead, and
 	// through mode has neither. Which slot holds which coefficient depends on how the game built the
@@ -300,9 +301,12 @@ bool StereoUpdateUniforms(UB_VS_VR *vr, bool hwTransform, bool psWantsStereo, bo
 	// A vertex shader tagged in the hunt list takes the offset whatever the projection says: it is the
 	// finer key, since the pixel shader list would also catch every other draw that uses that shader.
 	// A pixel shader tagged flat wins over all of it, which is how one draw of a shared vertex shader
-	// stays at screen depth while the rest of it offsets.
+	// stays at screen depth while the rest of it offsets. The state signature is the next level down:
+	// it holds one material flat when the shaders themselves are shared with something that must move.
+	const uint32_t sig = ShaderHunt::DrawStateSignature();
+	ShaderHunt::NoteDrawState(vsId, fsId, sig);
 	const bool softwareInScene = !hwTransform && psWantsStereo;
-	const bool wantsOffset = !psWantsFlat && (vsWantsStereo || (hwTransform ? (perspective || psWantsStereo) : softwareInScene));
+	const bool wantsOffset = !(psWantsFlat || ShaderHunt::PsSigFlat(vsId, fsId, sig)) && (vsWantsStereo || (hwTransform ? (perspective || psWantsStereo) : softwareInScene));
 	const float sep = wantsOffset ? cfgSep : 0.0f;
 	const float conv = wantsOffset ? cfgConv : 0.0f;
 

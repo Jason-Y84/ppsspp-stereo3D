@@ -1269,10 +1269,10 @@ bool EmuScreen::key(const KeyInput &key) {
 		}
 		return true;
 	}
-	// Shader hunt readout: keys 0-8 are ours while it's up, and key 0 turns it on. The numpad works
+	// Shader hunt readout: keys 0-9 are ours while it's up, and key 0 turns it on. The numpad works
 	// too, which is the hand that is free while the other one holds the gamepad.
-	const bool huntKey = (key.keyCode >= NKCODE_0 && key.keyCode <= NKCODE_8) ||
-		(key.keyCode >= NKCODE_NUMPAD_0 && key.keyCode <= NKCODE_NUMPAD_8);
+	const bool huntKey = (key.keyCode >= NKCODE_0 && key.keyCode <= NKCODE_9) ||
+		(key.keyCode >= NKCODE_NUMPAD_0 && key.keyCode <= NKCODE_NUMPAD_9);
 	if ((key.flags & KeyInputFlags::DOWN) && huntKey) {
 		ShaderHunt::Key(key.keyCode);
 		if (key.keyCode == NKCODE_0 || key.keyCode == NKCODE_NUMPAD_0 || ShaderHunt::Visible()) {

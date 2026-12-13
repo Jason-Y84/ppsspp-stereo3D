@@ -245,7 +245,7 @@ uint64_t ShaderManagerVulkan::UpdateUniforms(bool useBufferedRendering, bool pix
 		const bool psWantsStereo = ShaderHunt::PsWantsStereo(lastFSID_.ToUint64());
 		const bool vsWantsStereo = ShaderHunt::VsWantsStereo(lastVSID_.ToUint64());
 		const bool psWantsFlat = ShaderHunt::PsWantsFlat(lastFSID_.ToUint64());
-		StereoUpdateUniforms(&uniforms_->ub_vr, hwTransform, psWantsStereo, vsWantsStereo, psWantsFlat);
+		StereoUpdateUniforms(&uniforms_->ub_vr, lastVSID_.ToUint64(), lastFSID_.ToUint64(), hwTransform, psWantsStereo, vsWantsStereo, psWantsFlat);
 		dirty |= DIRTY_BASE_UNIFORMS;
 	}
 	gstate_c.CleanUniforms();
