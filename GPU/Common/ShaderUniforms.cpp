@@ -303,9 +303,13 @@ bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTra
 	// A pixel shader tagged flat wins over all of it, which is how one draw of a shared vertex shader
 	// stays at screen depth while the rest of it offsets. The state signature is the next level down:
 	// it holds one material flat when the shaders themselves are shared with something that must move.
+	// The same signature also works the other way, pulling one draw into the offset when the shaders
+	// and the projection would have left it flat (a light some games draw in screen space). A gated
+	// vertex shader is compiled without the offset code at all, so that one has to be ungated first.
 	const uint32_t sig = ShaderHunt::DrawStateSignature();
+	const bool sigWantsStereo = ShaderHunt::PsSigWantsStereo(vsId, fsId, sig);
 	const bool softwareInScene = !hwTransform && psWantsStereo;
-	const bool wantsOffset = !(psWantsFlat || ShaderHunt::PsSigFlat(vsId, fsId, sig)) && (vsWantsStereo || (hwTransform ? (perspective || psWantsStereo) : softwareInScene));
+	const bool wantsOffset = !(psWantsFlat || ShaderHunt::PsSigFlat(vsId, fsId, sig)) && (sigWantsStereo || vsWantsStereo || (hwTransform ? (perspective || psWantsStereo) : softwareInScene));
 	const float sep = wantsOffset ? cfgSep : 0.0f;
 	const float conv = wantsOffset ? cfgConv : 0.0f;
 

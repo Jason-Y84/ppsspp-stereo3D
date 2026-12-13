@@ -64,11 +64,8 @@ static bool vsStereoLoaded = false;
 // often shared by things that belong at different depths, so this is the way to hold one of them flat.
 static std::vector<uint64_t> psFlat;
 static bool psFlatLoaded = false;
-// Pixel shaders held flat for one draw state only. Text and particles sharing a pixel shader is the
-// case: the shader cannot tell them apart, their blend and depth state can.
-// One draw held flat: the shader pair plus its draw state. Text and particles sharing a pixel shader
-// is the case, and they often differ only in the vertex shader they come through, so that is part of
-// the key as well.
+// One draw of the same shader pair, told apart by the state it is drawn with. Text and particles
+// sharing a pixel shader is the case; the state is what separates them.
 struct PsSigEntry {
 	uint64_t vs;
 	uint64_t fs;
@@ -76,6 +73,11 @@ struct PsSigEntry {
 };
 static std::vector<PsSigEntry> psSig;
 static bool psSigLoaded = false;
+// The same key one level the other way: this draw takes the offset even where the shader pair alone
+// would have left it flat, which is how one light or decal is pulled into the scene while the rest of
+// the draws sharing its shaders stay where they are.
+static std::vector<PsSigEntry> psSigStereo;
+static bool psSigStereoLoaded = false;
 // The draw state of the last draw made with each pixel shader, so the readout can say whether the
 // state in front of the user is the one held flat.
 struct LastDrawState {
@@ -159,6 +161,10 @@ static Path PsFlatPath() {
 
 static Path PsSigPath() {
 	return HuntDir() / "ps_sig.txt";
+}
+
+static Path PsSigStereoPath() {
+	return HuntDir() / "ps_sig_stereo.txt";
 }
 
 // One 16-digit hex ID per line. Read once, rewritten whenever a key toggles an entry.
@@ -250,14 +256,15 @@ bool PsWantsFlat(uint64_t fsId) {
 	return std::find(psFlat.begin(), psFlat.end(), PortableFSKey(fsId)) != psFlat.end();
 }
 
-// "<16 hex key> <8 hex signature>" per line. Not the plain ID list: a rule is about one material.
-static void LoadPsSig() {
-	if (psSigLoaded) {
+// "<16 hex vs> <16 hex ps> <8 hex signature>" per line. Not the plain ID list: a rule is about one
+// draw of one material, and the same pixel shader is drawn by both text and particles.
+static void LoadPsSig(const Path &path, bool *loaded, std::vector<PsSigEntry> *list, const char *what) {
+	if (*loaded) {
 		return;
 	}
-	psSigLoaded = true;
+	*loaded = true;
 	std::string text;
-	if (!File::ReadTextFileToString(PsSigPath(), &text)) {
+	if (!File::ReadTextFileToString(path, &text)) {
 		return;
 	}
 	size_t pos = 0;
@@ -275,22 +282,30 @@ static void LoadPsSig() {
 		const unsigned long long fs = strtoull(keyEnd, &sigEnd, 16);
 		const unsigned long long sig = strtoull(sigEnd, nullptr, 16);
 		if (keyEnd && sigEnd && keyEnd != p && sigEnd != keyEnd) {
-			psSig.push_back({ (uint64_t)vs, (uint64_t)fs, (uint32_t)sig });
+			list->push_back({ (uint64_t)vs, (uint64_t)fs, (uint32_t)sig });
 		}
 	}
-	INFO_LOG(Log::G3D, "Shader hunt: %d pixel shader states kept flat", (int)psSig.size());
+	INFO_LOG(Log::G3D, "Shader hunt: %d draw states %s", (int)list->size(), what);
 }
 
-static void SavePsSig() {
-	const Path path = PsSigPath();
+static void SavePsSig(const Path &path, const std::vector<PsSigEntry> &list) {
 	File::CreateFullPath(HuntDir());
 	std::string text;
-	for (const PsSigEntry &entry : psSig) {
+	for (const PsSigEntry &entry : list) {
 		text += StringFromFormat("%016llX %016llX %08llX\n", (unsigned long long)entry.vs, (unsigned long long)entry.fs, (unsigned long long)entry.sig);
 	}
 	if (!File::WriteStringToFile(true, text, path)) {
 		WARN_LOG(Log::G3D, "Shader hunt: failed to write %s", path.ToCString().c_str());
 	}
+}
+
+// The walk's selection: one draw of the same pixel shader, told apart by the state it is drawn with.
+static void LoadFlatSigs() {
+	LoadPsSig(PsSigPath(), &psSigLoaded, &psSig, "kept flat");
+}
+
+static void LoadStereoSigs() {
+	LoadPsSig(PsSigStereoPath(), &psSigStereoLoaded, &psSigStereo, "forced into the stereo offset");
 }
 
 void BeginFrame() {
@@ -332,7 +347,7 @@ static bool LastDrawStateOf(uint64_t fsId, uint32_t *sig) {
 }
 
 bool PsSigFlat(uint64_t vsId, uint64_t fsId, uint32_t sig) {
-	LoadPsSig();
+	LoadFlatSigs();
 	const uint64_t vs = PortableVSKey(vsId);
 	const uint64_t key = PortableFSKey(fsId);
 	for (const PsSigEntry &entry : psSig) {
@@ -345,9 +360,33 @@ bool PsSigFlat(uint64_t vsId, uint64_t fsId, uint32_t sig) {
 
 // The same check without the vertex shader, for the readout only: it has no draw to ask about.
 bool PsSigFlatAny(uint64_t fsId, uint32_t sig) {
-	LoadPsSig();
+	LoadFlatSigs();
 	const uint64_t key = PortableFSKey(fsId);
 	for (const PsSigEntry &entry : psSig) {
+		if (entry.fs == key && entry.sig == sig) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool PsSigWantsStereo(uint64_t vsId, uint64_t fsId, uint32_t sig) {
+	LoadStereoSigs();
+	const uint64_t vs = PortableVSKey(vsId);
+	const uint64_t key = PortableFSKey(fsId);
+	for (const PsSigEntry &entry : psSigStereo) {
+		if (entry.vs == vs && entry.fs == key && entry.sig == sig) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The same check without the vertex shader, for the readout.
+static bool PsSigStereoAny(uint64_t fsId, uint32_t sig) {
+	LoadStereoSigs();
+	const uint64_t key = PortableFSKey(fsId);
+	for (const PsSigEntry &entry : psSigStereo) {
 		if (entry.fs == key && entry.sig == sig) {
 			return true;
 		}
@@ -400,7 +439,9 @@ static void BuildLabel() {
 		const unsigned long long vsShown = count > 0 ? (unsigned long long)(walkKinds[at].vs & 0xFFFFull) : 0;
 		// The vertex shader is part of what makes a kind distinct, so the readout shows which one this
 		// draw comes through: the two materials can share the pixel shader and still differ here.
-		label += StringFromFormat(" | WALK %d/%d vs%04llX %08X%s", at + 1, count, vsShown, shown, count > 0 && PsSigFlatAny(value, shown) ? " FLAT" : "");
+		label += StringFromFormat(" | WALK %d/%d vs%04llX %08X%s%s", at + 1, count, vsShown, shown,
+			count > 0 && PsSigFlatAny(value, shown) ? " FLAT" : "",
+			count > 0 && PsSigStereoAny(value, shown) ? " STEREO" : "");
 	}
 }
 
@@ -533,6 +574,36 @@ void Key(int keyCode) {
 			break;
 		}
 		{
+			if (sigMode && sigIndex < (int)walkKinds.size()) {
+				// Inside the walk this forces one draw into the offset, the way key 8 holds one flat. The
+				// shader pair on its own cannot say it: every draw of it would take the offset.
+				LoadStereoSigs();
+				const uint64_t vs = walkKinds[sigIndex].vs;
+				const uint64_t key = walkKinds[sigIndex].fs;
+				const uint32_t sig = walkKinds[sigIndex].sig;
+				auto it = std::find_if(psSigStereo.begin(), psSigStereo.end(), [vs, key, sig](const PsSigEntry &entry) {
+					return entry.vs == vs && entry.fs == key && entry.sig == sig;
+				});
+				const bool added = it == psSigStereo.end();
+				if (added) {
+					psSigStereo.push_back({ vs, key, sig });
+					// One draw cannot both take the offset and be held flat; the flat rule wins, so drop it.
+					LoadFlatSigs();
+					auto flat = std::find_if(psSig.begin(), psSig.end(), [vs, key, sig](const PsSigEntry &entry) {
+						return entry.vs == vs && entry.fs == key && entry.sig == sig;
+					});
+					if (flat != psSig.end()) {
+						psSig.erase(flat);
+						SavePsSig(PsSigPath(), psSig);
+					}
+				} else {
+					psSigStereo.erase(it);
+				}
+				SavePsSig(PsSigStereoPath(), psSigStereo);
+				INFO_LOG(Log::G3D, "Shader hunt: %d draw states forced into the stereo offset (%s, state %08X)", (int)psSigStereo.size(), added ? "added" : "removed", sig);
+				BuildLabel();
+				break;
+			}
 			LoadIds(PsStereoPath(), &psStereoLoaded, &psStereo, "pixel shaders wanting the stereo offset");
 			const uint64_t key = PortableFSKey(IdValue(ids[index]));
 			const bool added = ToggleId(&psStereo, key);
@@ -562,7 +633,7 @@ void Key(int keyCode) {
 			if (sigMode && sigIndex < (int)walkKinds.size()) {
 				// Inside the state walk this holds one draw flat, which is the only way to separate two
 				// draws that share the whole shader pair.
-				LoadPsSig();
+				LoadFlatSigs();
 				const uint64_t vs = walkKinds[sigIndex].vs;
 				const uint64_t key = walkKinds[sigIndex].fs;
 				const uint32_t sig = walkKinds[sigIndex].sig;
@@ -572,10 +643,19 @@ void Key(int keyCode) {
 				const bool added = it == psSig.end();
 				if (added) {
 					psSig.push_back({ vs, key, sig });
+					// Flat wins over the offset, so the opposite rule for this draw would never do anything.
+					LoadStereoSigs();
+					auto stereo = std::find_if(psSigStereo.begin(), psSigStereo.end(), [vs, key, sig](const PsSigEntry &entry) {
+						return entry.vs == vs && entry.fs == key && entry.sig == sig;
+					});
+					if (stereo != psSigStereo.end()) {
+						psSigStereo.erase(stereo);
+						SavePsSig(PsSigStereoPath(), psSigStereo);
+					}
 				} else {
 					psSig.erase(it);
 				}
-				SavePsSig();
+				SavePsSig(PsSigPath(), psSig);
 				INFO_LOG(Log::G3D, "Shader hunt: %d draw states kept flat (%s, state %08X)", (int)psSig.size(), added ? "added" : "removed", sig);
 				BuildLabel();
 				break;
@@ -716,6 +796,8 @@ void Reset() {
 	psFlatLoaded = false;
 	psSig.clear();
 	psSigLoaded = false;
+	psSigStereo.clear();
+	psSigStereoLoaded = false;
 	label.clear();
 }
 

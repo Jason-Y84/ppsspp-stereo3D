@@ -50,6 +50,10 @@ bool PsWantsFlat(uint64_t fsId);
 // Kept in <memstick>/PSP/hunt/<GAMEID>/ps_sig.txt as "<vertex shader> <pixel shader> <signature>".
 bool PsSigFlat(uint64_t vsId, uint64_t fsId, uint32_t sig);
 bool PsSigFlatAny(uint64_t fsId, uint32_t sig);
+// True if this draw was tagged to take the stereo offset even though its shader pair alone would have
+// left it flat: one light or decal pulled into the scene while the rest of that shader stays put.
+// Kept in <memstick>/PSP/hunt/<GAMEID>/ps_sig_stereo.txt, same three columns as ps_sig.txt.
+bool PsSigWantsStereo(uint64_t vsId, uint64_t fsId, uint32_t sig);
 // The draw state of the draw being made right now: blend, depth, cull, texture format and the bound
 // texture. Key 9 steps through the states this shader is drawn with, one of them held flat at a time.
 uint32_t DrawStateSignature();
