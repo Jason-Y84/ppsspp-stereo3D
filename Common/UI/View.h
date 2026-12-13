@@ -703,8 +703,8 @@ private:
 
 class SliderFloat : public Clickable {
 public:
-	SliderFloat(float *value, float minValue, float maxValue, LayoutParams *layoutParams = 0)
-		: Clickable(layoutParams), value_(value), minValue_(minValue), maxValue_(maxValue), paddingLeft_(5), paddingRight_(70) {}
+	SliderFloat(float *value, float minValue, float maxValue, float step = 0.0f, LayoutParams *layoutParams = 0)
+		: Clickable(layoutParams), value_(value), minValue_(minValue), maxValue_(maxValue), step_(step), paddingLeft_(5), paddingRight_(70) {}
 	void Draw(UIContext &dc) override;
 	std::string DescribeText() const override;
 	// Left and right change the value.
@@ -725,6 +725,8 @@ private:
 	float *value_;
 	float minValue_;
 	float maxValue_;
+	// How much one press of left or right moves the value. 0 picks a fraction of the range.
+	float step_;
 	float paddingLeft_;
 	float paddingRight_;
 	SliderKeyRepeat repeat_;
