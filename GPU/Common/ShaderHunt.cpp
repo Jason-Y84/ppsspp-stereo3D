@@ -431,7 +431,9 @@ static void BuildLabel() {
 		uint32_t sig = 0;
 		sigFlat = LastDrawStateOf(value, &sig) && PsSigFlatAny(value, sig);
 	}
-	label = StringFromFormat("HUNT %s %d/%d R%d id=%s%s%s%s%s SKIP", TypePrefix(), index + 1, (int)ids.size(), round, IdToHex(ids[index]).c_str(), gated ? " GATE" : "", wantsStereo ? " STEREO" : "", flat ? " FLAT" : "", sigFlat ? " SIG" : "");
+	// Outside the walk every draw of the selected pixel shader is dropped, so the readout says SKIP. In
+	// the walk only the one state being stepped onto is dropped, which the WALK part shows.
+	label = StringFromFormat("HUNT %s %d/%d R%d id=%s%s%s%s%s%s", TypePrefix(), index + 1, (int)ids.size(), round, IdToHex(ids[index]).c_str(), gated ? " GATE" : "", wantsStereo ? " STEREO" : "", flat ? " FLAT" : "", sigFlat ? " SIG" : "", sigMode ? "" : " SKIP");
 	if (sigMode && type == SHADER_TYPE_FRAGMENT) {
 		const int count = (int)walkKinds.size();
 		const int at = count > 0 && sigIndex < count ? sigIndex : 0;
