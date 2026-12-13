@@ -67,8 +67,11 @@ float SceneDepthW();
 // The projection and viewport z transform of the last perspective draw, which is what turns a depth
 // buffer value back into the clip w the offset is computed from.
 void NoteSceneProjection(const float *proj, float vpScaleZ, float vpOffsetZ);
-// One 16-bit PSP depth value read back from the middle of the picture.
-void SetSceneDepth(uint16_t depth);
+// One depth sample from the middle of the picture: the nearest usable value of the window read back,
+// and how many of its texels were usable at all (0 when the readback brought nothing). Also writes
+// depth_probe.txt next to the hunt files, so a sample that decodes to nothing can be told apart from
+// one that says "far".
+void SetSceneDepth(uint16_t depth, int validTexels);
 // The draw state of the draw being made right now: blend, depth, cull, texture format and the bound
 // texture. Key 9 steps through the states this shader is drawn with, one of them held flat at a time.
 uint32_t DrawStateSignature();

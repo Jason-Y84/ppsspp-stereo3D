@@ -460,36 +460,56 @@ void NoteSceneProjection(const float *proj, float vpScaleZ, float vpOffsetZ) {
 	sceneVpOffsetZ = vpOffsetZ;
 }
 
-void SetSceneDepth(uint16_t depth) {
+// What the last depth samples turned into. A tagged draw that does not visibly follow the depth and
+// one whose sample decodes to nothing look the same from the picture, so the numbers go in the hunt
+// folder where they can be read without a log.
+static int depthProbeCountdown = 0;
+static std::vector<std::string> depthProbeLines;
+
+static void AddDepthProbe(const std::string &line) {
+	if (--depthProbeCountdown > 0) {
+		return;
+	}
+	depthProbeCountdown = 30;
+	depthProbeLines.push_back(line);
+	if (depthProbeLines.size() > 12) {
+		depthProbeLines.erase(depthProbeLines.begin());
+	}
+	File::CreateFullPath(HuntDir());
+	std::string text;
+	for (const std::string &entry : depthProbeLines) {
+		text += entry;
+		text += "\n";
+	}
+	File::WriteStringToFile(true, text, HuntDir() / "depth_probe.txt");
+}
+
+void SetSceneDepth(uint16_t depth, int validTexels) {
 	// The buffer holds the PSP's z: clip z through the viewport's z transform, in 0..65535. Undoing
 	// that and then the projection gives the clip w of the surface there.
-	// Zero is nothing usable (a buffer never written, or read while clear), and neither is a transform
-	// that has not been recorded yet.
-	static int logsLeft = 12;
-	if (depth == 0 || sceneVpScaleZ == 0.0f || sceneProjZ[1] == 0.0f) {
-		if (logsLeft > 0) {
-			logsLeft--;
-			INFO_LOG(Log::G3D, "Shader hunt: depth %d has no usable transform (vpz %.2f %.2f, projz %.4f %.4f %.4f %.4f)", depth, sceneVpScaleZ, sceneVpOffsetZ, sceneProjZ[0], sceneProjZ[1], sceneProjZ[2], sceneProjZ[3]);
-		}
-		sceneDepthW = 0.0f;
-		return;
-	}
-	const float ndcZ = ((float)depth - sceneVpOffsetZ) / sceneVpScaleZ;
+	const float ndcZ = sceneVpScaleZ != 0.0f ? ((float)depth - sceneVpOffsetZ) / sceneVpScaleZ : 0.0f;
 	const float denom = ndcZ * sceneProjZ[1] - sceneProjZ[0];
-	if (fabsf(denom) < 1e-9f) {
+	float w = 0.0f;
+	if (validTexels > 0 && sceneVpScaleZ != 0.0f && sceneProjZ[1] != 0.0f && fabsf(denom) > 1e-9f) {
+		w = (sceneProjZ[2] * sceneProjZ[1] - sceneProjZ[3] * sceneProjZ[0]) / denom;
+		if (!(w > 0.01f && w < 1e5f)) {
+			w = 0.0f;
+		}
+	}
+	// A few frames of smoothing: one depth unit is metres at a distance, and the offset is applied to
+	// a sprite, so a raw sample makes it jitter sideways. A large jump is a camera cut rather than
+	// jitter and snaps instead. Nothing usable for long enough and the draw falls back to the fixed
+	// far-plane offset.
+	static int misses = 0;
+	if (w > 0.0f) {
+		misses = 0;
+		const bool cut = sceneDepthW <= 0.0f || w > sceneDepthW * 2.0f || w < sceneDepthW * 0.5f;
+		sceneDepthW = cut ? w : sceneDepthW + (w - sceneDepthW) * 0.35f;
+	} else if (++misses > 30) {
 		sceneDepthW = 0.0f;
-		return;
 	}
-	const float w = (sceneProjZ[2] * sceneProjZ[1] - sceneProjZ[3] * sceneProjZ[0]) / denom;
-	if (logsLeft > 0) {
-		logsLeft--;
-		INFO_LOG(Log::G3D, "Shader hunt: depth %d -> ndc %.4f -> w %.2f (vpz %.2f %.2f, projz %.4f %.4f %.4f %.4f)", depth, ndcZ, w, sceneVpScaleZ, sceneVpOffsetZ, sceneProjZ[0], sceneProjZ[1], sceneProjZ[2], sceneProjZ[3]);
-	}
-	if (!(w > 0.01f && w < 1e5f)) {
-		sceneDepthW = 0.0f;
-		return;
-	}
-	sceneDepthW = w;
+	AddDepthProbe(StringFromFormat("depth %5d valid %2d -> w %8.2f (vpz %.1f %.1f, projz %.4f %.4f %.4f %.4f)",
+		depth, validTexels, w, sceneVpScaleZ, sceneVpOffsetZ, sceneProjZ[0], sceneProjZ[1], sceneProjZ[2], sceneProjZ[3]));
 }
 
 // DebugGetShaderIDs returns the raw bytes of the 64-bit shader ID, not text.
@@ -961,6 +981,8 @@ void Reset() {
 	sceneProjZ[0] = sceneProjZ[1] = sceneProjZ[2] = sceneProjZ[3] = 0.0f;
 	sceneVpScaleZ = 0.0f;
 	sceneVpOffsetZ = 0.0f;
+	depthProbeLines.clear();
+	depthProbeCountdown = 0;
 	label.clear();
 }
 
