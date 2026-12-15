@@ -653,10 +653,14 @@ static void BuildLabel() {
 		// whichever one was selected, the other is what the walk varies.
 		const uint64_t fsShown = count > 0 ? walkKinds[at].fs : 0;
 		const unsigned long long vsShown = count > 0 ? (unsigned long long)(walkKinds[at].vs & 0xFFFFull) : 0;
+		// A following draw with no usable sample falls back to exactly what STEREO gives it, so the
+		// readout says which of the two is happening rather than leaving the two keys looking the same.
+		const bool hasDepth = count > 0 && PsSigDepthAny(fsShown, shown);
+		const bool depthLive = SceneDepthW() > 0.0f || SceneDepthWAt(0.5f, 0.5f) > 0.0f;
 		label += StringFromFormat(" | WALK %d/%d vs%04llX %08X%s%s%s", at + 1, count, vsShown, shown,
 			count > 0 && PsSigFlatAny(fsShown, shown) ? " FLAT" : "",
 			count > 0 && PsSigStereoAny(fsShown, shown) ? " STEREO" : "",
-			count > 0 && PsSigDepthAny(fsShown, shown) ? " DEPTH" : "");
+			hasDepth ? (depthLive ? " DEPTH" : " DEPTH-NOSAMPLE") : "");
 	}
 }
 
@@ -861,7 +865,12 @@ void Key(int keyCode) {
 				break;
 			}
 		}
-		if (type != SHADER_TYPE_FRAGMENT || index < 0 || index >= (int)ids.size()) {
+		if (type != SHADER_TYPE_FRAGMENT) {
+			// One draw at a time is picked out in the walk, whichever shader it was found through.
+			WARN_LOG(Log::G3D, "Shader hunt: one draw at a time needs the walk, press 9 (key 7 forces the whole vertex shader)");
+			break;
+		}
+		if (index < 0 || index >= (int)ids.size()) {
 			// Software transform draws get no offset unless their pixel shader asks for it, so this key
 			// is the way to ask. It needs a pixel shader selected.
 			WARN_LOG(Log::G3D, "Shader hunt: the stereo offset is opted in per pixel shader, press 4 to switch");
@@ -919,7 +928,12 @@ void Key(int keyCode) {
 				break;
 			}
 		}
-		if (type != SHADER_TYPE_FRAGMENT || index < 0 || index >= (int)ids.size()) {
+		if (type != SHADER_TYPE_FRAGMENT) {
+			// One draw at a time is picked out in the walk, whichever shader it was found through.
+			WARN_LOG(Log::G3D, "Shader hunt: holding one draw flat needs the walk, press 9 (key 5 gates the whole vertex shader)");
+			break;
+		}
+		if (index < 0 || index >= (int)ids.size()) {
 			// Holding one pixel shader flat while its vertex shader offsets the rest of them needs a
 			// pixel shader selected.
 			WARN_LOG(Log::G3D, "Shader hunt: keeping a draw flat is per pixel shader, press 4 to switch");
