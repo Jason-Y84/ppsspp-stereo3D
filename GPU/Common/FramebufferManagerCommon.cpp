@@ -117,13 +117,10 @@ void FramebufferManagerCommon::CheckPostShaders(const DisplayLayoutConfig &confi
 	}
 }
 
-void FramebufferManagerCommon::SampleSceneDepthOf(VirtualFramebuffer *vfb) {
-	if (!vfb || !vfb->fbo || vfb->renderWidth < 24 || vfb->renderHeight < 24) {
-		return;
-	}
-	// Called while the game moves off this framebuffer, which is the last point inside the frame where its
-	// depth is still there: by the end of the host frame the image reads empty, and a copy queued at the
-	// flip instead breaks the presentation path.
+void FramebufferManagerCommon::SampleSceneDepth() {
+	// Queued at the end of the frame, which is outside any render pass: queued at the flip it breaks the
+	// presentation path, and queued while the game draws it has to bind a temporary target with a pass
+	// still open.
 	static int64_t sampledFlip = -1;
 	if (sampledFlip == gpuStats.totals.numFlips) {
 		return;
@@ -138,53 +135,55 @@ void FramebufferManagerCommon::SampleSceneDepthOf(VirtualFramebuffer *vfb) {
 	// view uses. 24x24 across the screen puts the middle of a crosshair inside the centre four texels.
 	const int grid = 24;
 	const int mid = grid / 2;
-	uint16_t depths[grid * grid] = {};
-	// Delayed: a blocking readback stalls, and the value is a frame or two old, which the draw tolerates.
-	const bool copied = ReadbackDepthbuffer(vfb->fbo, 0, 0, (int)vfb->renderWidth, (int)vfb->renderHeight, depths, grid, grid, grid, Draw::ReadbackMode::OLD_DATA_OK);
-	// The centre four, and the second nearest of them: one texel of the aim point often holds a speck of
-	// something nearer (or the reticle itself, when the game has it write depth) that would otherwise
-	// pull the whole draw to its depth.
 	const int centre[4] = {
 		(mid - 1) * grid + (mid - 1), (mid - 1) * grid + mid,
 		mid * grid + (mid - 1), mid * grid + mid,
 	};
-	uint16_t usable[4];
-	int count = 0;
-	uint16_t lo = 0xFFFF, hi = 0;
-	if (copied) {
-		for (int i = 0; i < 4; i++) {
-			const uint16_t d = depths[centre[i]];
-			// 0 is what a buffer never written comes back as.
-			if (d > 0) {
-				usable[count++] = d;
-				lo = std::min(lo, d);
-				hi = std::max(hi, d);
-			}
+
+	// Which framebuffer a game leaves its 3D depth in is not always the one the display reads from, nor
+	// the one drawn to last, so every candidate is tried, most recently drawn first.
+	std::vector<VirtualFramebuffer *> candidates;
+	for (VirtualFramebuffer *v : vfbs_) {
+		if (v->fbo && v->renderWidth >= grid && v->renderHeight >= grid) {
+			candidates.push_back(v);
 		}
 	}
-	uint16_t pick = 0;
+	std::sort(candidates.begin(), candidates.end(), [](const VirtualFramebuffer *a, const VirtualFramebuffer *b) {
+		return a->last_frame_depth_updated > b->last_frame_depth_updated;
+	});
+
+	VirtualFramebuffer *won = nullptr;
+	uint16_t depths[grid * grid] = {};
 	int valid = 0;
-	if (copied) {
+	for (VirtualFramebuffer *v : candidates) {
+		// Delayed: a blocking readback stalls, and the value is a frame or two old, which the draw tolerates.
+		if (!ReadbackDepthbuffer(v->fbo, 0, 0, (int)v->renderWidth, (int)v->renderHeight, depths, grid, grid, grid, Draw::ReadbackMode::OLD_DATA_OK)) {
+			continue;
+		}
+		valid = 0;
 		for (int i = 0; i < grid * grid; i++) {
+			// 0 is what a buffer never written comes back as.
 			if (depths[i] > 0) {
 				valid++;
 			}
 		}
+		if (valid > 0) {
+			won = v;
+			break;
+		}
 	}
-	if (count > 0) {
-		const int at = std::min(1, count - 1);
-		std::nth_element(usable, usable + at, usable + count);
-		pick = usable[at];
-	}
-	ShaderHunt::SetSceneDepthGrid(depths, valid);
+	ShaderHunt::SetSceneDepthGrid(depths, won ? valid : 0);
 
 	if (!report) {
 		return;
 	}
-	std::string line = StringFromFormat("%08X %dx%d %s: %d/4 (%d %d %d %d) valid %d", vfb->fb_address, vfb->renderWidth, vfb->renderHeight,
-		copied ? "copied" : "not ready", count, depths[centre[0]], depths[centre[1]], depths[centre[2]], depths[centre[3]], valid);
-	if (count > 0) {
-		line += StringFromFormat(" -> %d (%d..%d) w %.2f", pick, lo, hi, ShaderHunt::SceneDepthW());
+	std::string line;
+	if (won) {
+		line = StringFromFormat("%08X %dx%d: valid %d of %d, centre (%d %d %d %d)", won->fb_address, won->renderWidth, won->renderHeight,
+			valid, grid * grid, depths[centre[0]], depths[centre[1]], depths[centre[2]], depths[centre[3]]);
+		line += StringFromFormat(" w %.2f", ShaderHunt::SceneDepthW());
+	} else {
+		line = "no framebuffer has depth";
 	}
 	line += "; ";
 	line += ShaderHunt::TakeDepthDrawCounts();
@@ -544,9 +543,6 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 	}
 
 	if (params.fb_address != lastRenderAddress_) {
-		if (ShaderHunt::WantsSceneDepth() && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO) && currentRenderVfb_) {
-			SampleSceneDepthOf(currentRenderVfb_);
-		}
 		lastRenderAddress_ = params.fb_address;
 		depthShiftedFor_ = 0;
 		// Moving to an X offset can keep the same framebuffer, and the depth handling has to run again for it.

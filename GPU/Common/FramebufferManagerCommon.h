@@ -602,7 +602,7 @@ public:
 
 	// One depth value from the middle of the picture, for the draws that follow the scene's depth.
 	// Sampled at the end of the host frame, when the depth of the frame is final.
-	void SampleSceneDepthOf(VirtualFramebuffer *vfb);
+	void SampleSceneDepth();
 
 protected:
 	// With shadow, writes there instead of to PSP memory, at the same offsets from the buffer's address.
