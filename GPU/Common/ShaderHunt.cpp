@@ -645,17 +645,18 @@ static void BuildLabel() {
 	// Outside the walk every draw of the selected pixel shader is dropped, so the readout says SKIP. In
 	// the walk only the one state being stepped onto is dropped, which the WALK part shows.
 	label = StringFromFormat("HUNT %s %d/%d R%d id=%s%s%s%s%s%s", TypePrefix(), index + 1, (int)ids.size(), round, IdToHex(ids[index]).c_str(), gated ? " GATE" : "", wantsStereo ? " STEREO" : "", flat ? " FLAT" : "", sigFlat ? " SIG" : "", sigMode ? "" : " SKIP");
-	if (sigMode && type == SHADER_TYPE_FRAGMENT) {
+	if (sigMode) {
 		const int count = (int)walkKinds.size();
 		const int at = count > 0 && sigIndex < count ? sigIndex : 0;
 		const uint32_t shown = count > 0 ? walkKinds[at].sig : 0u;
+		// The work of telling two draws apart is done by the pair, so the readout shows both halves of it:
+		// whichever one was selected, the other is what the walk varies.
+		const uint64_t fsShown = count > 0 ? walkKinds[at].fs : 0;
 		const unsigned long long vsShown = count > 0 ? (unsigned long long)(walkKinds[at].vs & 0xFFFFull) : 0;
-		// The vertex shader is part of what makes a kind distinct, so the readout shows which one this
-		// draw comes through: the two materials can share the pixel shader and still differ here.
 		label += StringFromFormat(" | WALK %d/%d vs%04llX %08X%s%s%s", at + 1, count, vsShown, shown,
-			count > 0 && PsSigFlatAny(value, shown) ? " FLAT" : "",
-			count > 0 && PsSigStereoAny(value, shown) ? " STEREO" : "",
-			count > 0 && PsSigDepthAny(value, shown) ? " DEPTH" : "");
+			count > 0 && PsSigFlatAny(fsShown, shown) ? " FLAT" : "",
+			count > 0 && PsSigStereoAny(fsShown, shown) ? " STEREO" : "",
+			count > 0 && PsSigDepthAny(fsShown, shown) ? " DEPTH" : "");
 	}
 }
 
@@ -764,41 +765,41 @@ void Key(int keyCode) {
 		if (!visible) {
 			break;
 		}
-		if (type == SHADER_TYPE_FRAGMENT) {
-			if (!sigMode || sigIndex >= (int)walkKinds.size()) {
-				// Following the depth belongs to one draw of the pixel shader, the way key 6 and key 8
-				// pick one out, so it needs the walk.
-				WARN_LOG(Log::G3D, "Shader hunt: following the depth is per draw, press 9 for the draw walk");
-				break;
-			}
-			{
-				LoadDepthSigs();
-				const uint64_t vs = walkKinds[sigIndex].vs;
-				const uint64_t key = walkKinds[sigIndex].fs;
-				const uint32_t sig = walkKinds[sigIndex].sig;
-				auto it = std::find_if(psSigDepth.begin(), psSigDepth.end(), [vs, key, sig](const PsSigEntry &entry) {
+		if (sigMode && sigIndex < (int)walkKinds.size()) {
+			// Following the depth belongs to one draw, the way key 6 and key 8 pick one out. The rule
+			// names the draw by its shader pair and its state, so it does not matter whether the draw was
+			// found through its pixel shader or its vertex shader.
+			LoadDepthSigs();
+			const uint64_t vs = walkKinds[sigIndex].vs;
+			const uint64_t key = walkKinds[sigIndex].fs;
+			const uint32_t sig = walkKinds[sigIndex].sig;
+			auto it = std::find_if(psSigDepth.begin(), psSigDepth.end(), [vs, key, sig](const PsSigEntry &entry) {
+				return entry.vs == vs && entry.fs == key && entry.sig == sig;
+			});
+			const bool added = it == psSigDepth.end();
+			if (added) {
+				psSigDepth.push_back({ vs, key, sig });
+				// One draw cannot have both a fixed offset and one that follows the picture; the
+				// rule recorded last wins, so drop the other.
+				LoadStereoSigs();
+				auto stereo = std::find_if(psSigStereo.begin(), psSigStereo.end(), [vs, key, sig](const PsSigEntry &entry) {
 					return entry.vs == vs && entry.fs == key && entry.sig == sig;
 				});
-				const bool added = it == psSigDepth.end();
-				if (added) {
-					psSigDepth.push_back({ vs, key, sig });
-					// One draw cannot have both a fixed offset and one that follows the picture; the
-					// rule recorded last wins, so drop the other.
-					LoadStereoSigs();
-					auto stereo = std::find_if(psSigStereo.begin(), psSigStereo.end(), [vs, key, sig](const PsSigEntry &entry) {
-						return entry.vs == vs && entry.fs == key && entry.sig == sig;
-					});
-					if (stereo != psSigStereo.end()) {
-						psSigStereo.erase(stereo);
-						SavePsSig(PsSigStereoPath(), psSigStereo);
-					}
-				} else {
-					psSigDepth.erase(it);
+				if (stereo != psSigStereo.end()) {
+					psSigStereo.erase(stereo);
+					SavePsSig(PsSigStereoPath(), psSigStereo);
 				}
-				SavePsSig(PsSigDepthPath(), psSigDepth);
-				INFO_LOG(Log::G3D, "Shader hunt: %d draw states following the depth (%s, state %08X)", (int)psSigDepth.size(), added ? "added" : "removed", sig);
-				BuildLabel();
+			} else {
+				psSigDepth.erase(it);
 			}
+			SavePsSig(PsSigDepthPath(), psSigDepth);
+			INFO_LOG(Log::G3D, "Shader hunt: %d draw states following the depth (%s, state %08X)", (int)psSigDepth.size(), added ? "added" : "removed", sig);
+			BuildLabel();
+			break;
+		}
+		if (type == SHADER_TYPE_FRAGMENT) {
+			// Following the depth belongs to one draw of a shader pair, so it needs the walk.
+			WARN_LOG(Log::G3D, "Shader hunt: following the depth is per draw, press 9 for the draw walk");
 			break;
 		}
 		if (index < 0 || index >= (int)ids.size()) {
@@ -818,16 +819,11 @@ void Key(int keyCode) {
 		if (!visible) {
 			break;
 		}
-		if (type != SHADER_TYPE_FRAGMENT || index < 0 || index >= (int)ids.size()) {
-			// Software transform draws get no offset unless their pixel shader asks for it, so this key
-			// is the way to ask. It needs a pixel shader selected.
-			WARN_LOG(Log::G3D, "Shader hunt: the stereo offset is opted in per pixel shader, press 4 to switch");
-			break;
-		}
-		{
-			if (sigMode && sigIndex < (int)walkKinds.size()) {
-				// Inside the walk this forces one draw into the offset, the way key 8 holds one flat. The
-				// shader pair on its own cannot say it: every draw of it would take the offset.
+		if (sigMode && sigIndex < (int)walkKinds.size()) {
+			// Inside the walk this forces one draw into the offset, the way key 8 holds one flat. The
+			// shader pair on its own cannot say it: every draw of it would take the offset. Works
+			// whichever shader the walk was entered through.
+			{
 				LoadStereoSigs();
 				const uint64_t vs = walkKinds[sigIndex].vs;
 				const uint64_t key = walkKinds[sigIndex].fs;
@@ -864,6 +860,14 @@ void Key(int keyCode) {
 				BuildLabel();
 				break;
 			}
+		}
+		if (type != SHADER_TYPE_FRAGMENT || index < 0 || index >= (int)ids.size()) {
+			// Software transform draws get no offset unless their pixel shader asks for it, so this key
+			// is the way to ask. It needs a pixel shader selected.
+			WARN_LOG(Log::G3D, "Shader hunt: the stereo offset is opted in per pixel shader, press 4 to switch");
+			break;
+		}
+		{
 			LoadIds(PsStereoPath(), &psStereoLoaded, &psStereo, "pixel shaders wanting the stereo offset");
 			const uint64_t key = PortableFSKey(IdValue(ids[index]));
 			const bool added = ToggleId(&psStereo, key);
@@ -883,18 +887,12 @@ void Key(int keyCode) {
 		if (!visible) {
 			break;
 		}
-		if (type != SHADER_TYPE_FRAGMENT || index < 0 || index >= (int)ids.size()) {
-			// Holding one pixel shader flat while its vertex shader offsets the rest of them needs a
-			// pixel shader selected.
-			WARN_LOG(Log::G3D, "Shader hunt: keeping a draw flat is per pixel shader, press 4 to switch");
-			break;
-		}
-		{
-			if (sigMode && sigIndex < (int)walkKinds.size()) {
-				// Inside the state walk this holds one draw flat, which is the only way to separate two
-				// draws that share the whole shader pair.
-				LoadFlatSigs();
-				const uint64_t vs = walkKinds[sigIndex].vs;
+		if (sigMode && sigIndex < (int)walkKinds.size()) {
+			// Inside the state walk this holds one draw flat, which is the only way to separate two
+			// draws that share the whole shader pair. Works whichever shader the walk was entered
+			// through.
+			{
+				LoadFlatSigs();				const uint64_t vs = walkKinds[sigIndex].vs;
 				const uint64_t key = walkKinds[sigIndex].fs;
 				const uint32_t sig = walkKinds[sigIndex].sig;
 				auto it = std::find_if(psSig.begin(), psSig.end(), [vs, key, sig](const PsSigEntry &entry) {
@@ -920,6 +918,14 @@ void Key(int keyCode) {
 				BuildLabel();
 				break;
 			}
+		}
+		if (type != SHADER_TYPE_FRAGMENT || index < 0 || index >= (int)ids.size()) {
+			// Holding one pixel shader flat while its vertex shader offsets the rest of them needs a
+			// pixel shader selected.
+			WARN_LOG(Log::G3D, "Shader hunt: keeping a draw flat is per pixel shader, press 4 to switch");
+			break;
+		}
+		{
 			LoadIds(PsFlatPath(), &psFlatLoaded, &psFlat, "pixel shaders kept out of the stereo offset");
 			const uint64_t key = PortableFSKey(IdValue(ids[index]));
 			const bool added = ToggleId(&psFlat, key);
@@ -961,9 +967,9 @@ void Key(int keyCode) {
 		if (!visible) {
 			break;
 		}
-		if (type != SHADER_TYPE_FRAGMENT || index < 0 || index >= (int)ids.size()) {
-			// Walking the draws of one shader needs a pixel shader selected.
-			WARN_LOG(Log::G3D, "Shader hunt: picking one draw apart is per pixel shader, press 4 to switch");
+		if (index < 0 || index >= (int)ids.size()) {
+			// Walking the draws of one shader needs a shader selected first.
+			WARN_LOG(Log::G3D, "Shader hunt: picking one draw apart needs a shader selected, press 1 or 2");
 			break;
 		}
 		sigMode = !sigMode;
@@ -975,7 +981,8 @@ void Key(int keyCode) {
 		walkSkipLogsLeft = 64;
 		// The list is rebuilt from the draws made after this point, so only the material on screen now
 		// can be stepped onto.
-		INFO_LOG(Log::G3D, "Shader hunt: draw state walk %s for ps %016llX", sigMode ? "on" : "off", (unsigned long long)PortableFSKey(IdValue(ids[index])));
+		INFO_LOG(Log::G3D, "Shader hunt: draw state walk %s for %s %016llX", sigMode ? "on" : "off", TypePrefix(),
+			(unsigned long long)(type == SHADER_TYPE_FRAGMENT ? PortableFSKey(IdValue(ids[index])) : PortableVSKey(IdValue(ids[index]))));
 		BuildLabel();
 		break;
 	default:
@@ -1004,16 +1011,25 @@ bool Skip(uint64_t vs, uint64_t fs) {
 	const uint64_t selected = IdValue(ids[index]);
 	if (type != SHADER_TYPE_FRAGMENT) {
 		// A gated shader is compiled without the stereo bit, so the readout's ID has one more bit set.
-		return (vs & ~(1ull << VS_BIT_SIMPLE_STEREO)) == (selected & ~(1ull << VS_BIT_SIMPLE_STEREO));
-	}
-	if (!sigMode) {
-		return fs == selected;
+		const uint64_t mask = ~(1ull << VS_BIT_SIMPLE_STEREO);
+		if ((vs & mask) != (selected & mask)) {
+			return false;
+		}
+		if (!sigMode) {
+			return true;
+		}
+	} else {
+		if (!sigMode) {
+			return fs == selected;
+		}
+		if (fsKey != PortableFSKey(selected)) {
+			return false;
+		}
 	}
 	// Only the selected draw is dropped, so the difference between two draws of the same shader shows.
-	if (fsKey != PortableFSKey(selected)) {
-		return false;
-	}
-	const bool skip = sigIndex < (int)walkKinds.size() && walkKinds[sigIndex].vs == vsKey && walkKinds[sigIndex].sig == sig;
+	// The walk is the same whichever shader it was entered through: an icon is often told apart by its
+	// vertex shader while sharing the pixel shader with the rest of the HUD, and the reverse happens too.
+	const bool skip = sigIndex < (int)walkKinds.size() && walkKinds[sigIndex].vs == vsKey && walkKinds[sigIndex].fs == fsKey && walkKinds[sigIndex].sig == sig;
 	if (skip && walkSkipLogsLeft > 0) {
 		walkSkipLogsLeft--;
 		INFO_LOG(Log::G3D, "Shader hunt: walk skips state %d (vs %016llX state %08X)", sigIndex + 1, (unsigned long long)vsKey, sig);
@@ -1023,7 +1039,7 @@ bool Skip(uint64_t vs, uint64_t fs) {
 	// made the element flicker).
 	bool recorded = false;
 	for (const DrawKind &kind : nextKinds) {
-		if (kind.vs == vsKey && kind.sig == sig) {
+		if (kind.vs == vsKey && kind.fs == fsKey && kind.sig == sig) {
 			recorded = true;
 			break;
 		}
@@ -1033,11 +1049,11 @@ bool Skip(uint64_t vs, uint64_t fs) {
 			nextKinds.push_back({ vsKey, fsKey, sig });
 			if (walkListLogsLeft > 0) {
 				walkListLogsLeft--;
-				INFO_LOG(Log::G3D, "Shader hunt: walk state %d is vs %016llX state %08X", (int)nextKinds.size(), (unsigned long long)vsKey, sig);
+				INFO_LOG(Log::G3D, "Shader hunt: walk state %d is vs %016llX fs %016llX state %08X", (int)nextKinds.size(), (unsigned long long)vsKey, (unsigned long long)fsKey, sig);
 			}
 		} else if (!walkFullLogged) {
 			walkFullLogged = true;
-			WARN_LOG(Log::G3D, "Shader hunt: more than %d draws with this pixel shader, the walk stops here", (int)kMaxWalkKinds);
+			WARN_LOG(Log::G3D, "Shader hunt: more than %d draws with this shader, the walk stops here", (int)kMaxWalkKinds);
 		}
 	}
 	return skip;
