@@ -224,6 +224,26 @@ void FramebufferManagerCommon::SampleSceneDepth() {
 	for (VirtualFramebuffer *v : vfbs_) {
 		line += StringFromFormat(" %08X %dx%d@%d%s", v->fb_address, v->renderWidth, v->renderHeight, v->last_frame_depth_updated, v->fbo ? "" : "(nofbo)");
 	}
+	// The middle of every framebuffer: if the 3D depth is somewhere, this says which one has it.
+	for (VirtualFramebuffer *v : vfbs_) {
+		if (!v->fbo || v->renderWidth < 3 || v->renderHeight < 3) {
+			continue;
+		}
+		uint16_t d[9] = {};
+		if (!ReadbackDepthbuffer(v->fbo, v->renderWidth / 2 - 1, v->renderHeight / 2 - 1, 3, 3, d, 3, 3, 3, Draw::ReadbackMode::OLD_DATA_OK)) {
+			line += StringFromFormat("; %08X not ready", v->fb_address);
+			continue;
+		}
+		int nz = 0;
+		uint16_t mx = 0;
+		for (int i = 0; i < 9; i++) {
+			if (d[i]) {
+				nz++;
+				mx = std::max(mx, d[i]);
+			}
+		}
+		line += StringFromFormat("; %08X %d/9 max %d", v->fb_address, nz, mx);
+	}
 	// The colour at the same point, through the same call: if it comes back non-black the buffer and the
 	// rectangle are right and it is the depth image that has nothing in it.
 	uint8_t color[4] = {};
