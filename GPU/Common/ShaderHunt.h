@@ -74,6 +74,10 @@ void SetSceneDepth(uint16_t depth, int validTexels);
 // Appends a line to <game hunt>/depth_probe.txt, throttled and capped: a sample that decodes to
 // nothing and one that says "far" look identical from the picture.
 void WriteDepthProbe(const std::string &line);
+// Counts the draws that write and read depth, so a depth buffer that is cleared but never written
+// tells itself apart from one that is read back wrong.
+void NoteDepthDraw(bool writing);
+std::string TakeDepthDrawCounts();
 // The draw state of the draw being made right now: blend, depth, cull, texture format and the bound
 // texture. Key 9 steps through the states this shader is drawn with, one of them held flat at a time.
 uint32_t DrawStateSignature();

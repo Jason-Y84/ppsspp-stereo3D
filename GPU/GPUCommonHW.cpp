@@ -11,6 +11,7 @@
 
 #include "GPU/GPUCommonHW.h"
 #include "GPU/Common/SplineCommon.h"
+#include "GPU/Common/ShaderHunt.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
@@ -756,6 +757,7 @@ void GPUCommonHW::CheckDepthUsage(VirtualFramebuffer *vfb) {
 		}
 
 		if (isWritingDepth || isReadingDepth) {
+			ShaderHunt::NoteDepthDraw(isWritingDepth);
 			gstate_c.usingDepth = true;
 			gstate_c.clearingDepth = isClearingDepth;
 			auto markDepthUsed = [&]() {

@@ -199,6 +199,8 @@ void FramebufferManagerCommon::SampleSceneDepth() {
 	}
 
 	std::string line = StringFromFormat("fb %08X %dx%d: %s win %d/%d", vfb->fb_address, vfb->renderWidth, vfb->renderHeight, copied ? "delayed" : "delayed not ready", count, w * h);
+	line += "; ";
+	line += ShaderHunt::TakeDepthDrawCounts();
 	if (count > 0) {
 		line += StringFromFormat(" -> %d (%d..%d) w %.2f", usable[at], lo, hi, ShaderHunt::SceneDepthW());
 	}

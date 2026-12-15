@@ -466,6 +466,24 @@ void NoteSceneProjection(const float *proj, float vpScaleZ, float vpOffsetZ) {
 static int depthProbeCountdown = 0;
 static std::vector<std::string> depthProbeLines;
 
+static bool depthWritesSinceProbe = false;
+static bool depthReadsSinceProbe = false;
+
+void NoteDepthDraw(bool writing) {
+	if (writing) {
+		depthWritesSinceProbe = true;
+	} else {
+		depthReadsSinceProbe = true;
+	}
+}
+
+std::string TakeDepthDrawCounts() {
+	std::string s = StringFromFormat("depth draws %s%s", depthWritesSinceProbe ? "write" : "nowrite", depthReadsSinceProbe ? "+read" : "");
+	depthWritesSinceProbe = false;
+	depthReadsSinceProbe = false;
+	return s;
+}
+
 void WriteDepthProbe(const std::string &line) {
 	depthProbeLines.push_back(line);
 	if (depthProbeLines.size() > 12) {
