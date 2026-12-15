@@ -744,6 +744,13 @@ bool GPUCommonHW::GetCurrentTexture(GPUDebugBuffer &buffer, int level, bool *isF
 }
 
 void GPUCommonHW::CheckDepthUsage(VirtualFramebuffer *vfb) {
+	// Count every draw, not only the one that sets the pass up: a clear at the start of a pass marks depth
+	// as used, and every geometry draw after it would go uncounted, which reads exactly like a game that
+	// never uses depth at all.
+	if (!gstate.isModeClear() && gstate.isDepthTestEnabled()) {
+		ShaderHunt::NoteDepthDraw(gstate.isDepthWriteEnabled(), false);
+	}
+
 	if (!gstate_c.usingDepth) {
 		bool isReadingDepth = false;
 		bool isClearingDepth = false;

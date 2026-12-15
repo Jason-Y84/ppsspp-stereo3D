@@ -485,39 +485,29 @@ void NoteSceneProjection(const float *proj, float vpScaleZ, float vpOffsetZ) {
 static int depthProbeCountdown = 0;
 static std::vector<std::string> depthProbeLines;
 
-static bool depthGeomWrites = false;
-static bool depthClearWrites = false;
-static bool depthReads = false;
+static int depthGeomWrites = 0;
+static int depthClearWrites = 0;
+static int depthReads = 0;
 
 void NoteDepthDraw(bool writing, bool clearing) {
 	if (writing) {
 		if (clearing) {
-			depthClearWrites = true;
+			depthClearWrites++;
 		} else {
-			depthGeomWrites = true;
+			depthGeomWrites++;
 		}
 	} else {
-		depthReads = true;
+		depthReads++;
 	}
 }
 
 std::string TakeDepthDrawCounts() {
-	std::string s = "depth draws";
-	if (depthGeomWrites) {
-		s += " write";
-	}
-	if (depthClearWrites) {
-		s += " clear";
-	}
-	if (depthReads) {
-		s += " read";
-	}
-	if (!depthGeomWrites && !depthClearWrites && !depthReads) {
-		s += " none";
-	}
-	depthGeomWrites = false;
-	depthClearWrites = false;
-	depthReads = false;
+	// Counts, not flags: "write" alone cannot tell the one draw that sets a pass up from a frame full of
+	// geometry, and a buffer that only ever gets cleared reads back exactly like one read wrong.
+	std::string s = StringFromFormat("depth draws write %d clear %d read %d", depthGeomWrites, depthClearWrites, depthReads);
+	depthGeomWrites = 0;
+	depthClearWrites = 0;
+	depthReads = 0;
 	return s;
 }
 
