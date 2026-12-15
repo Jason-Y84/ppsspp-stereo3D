@@ -118,142 +118,105 @@ void FramebufferManagerCommon::CheckPostShaders(const DisplayLayoutConfig &confi
 }
 
 void FramebufferManagerCommon::SampleSceneDepth() {
-	// Not the display framebuffer's depth: this game draws its 3D to an offscreen buffer and copies a 2D
-	// result to the display one, whose depth is never written. Take the buffer that last had depth
-	// written to it, preferring the size of the display buffer so an offscreen pass of another size (a
-	// shadow map, say) doesn't win.
+	// The depth is not always in the framebuffer that was drawn to last: this game's 3D depth shows up
+	// in one buffer and not the other from frame to frame, and the display one sometimes only receives
+	// a 2D copy. So the window is read from every candidate and the first one with anything in it wins.
 	VirtualFramebuffer *display = GetVFBAt(displayFramebufPtr_);
 	const int64_t wantArea = display ? (int64_t)display->renderWidth * display->renderHeight : 0;
-	VirtualFramebuffer *vfb = nullptr;
+	std::vector<VirtualFramebuffer *> candidates;
 	for (VirtualFramebuffer *v : vfbs_) {
-		if (!v->fbo || v->renderWidth <= 0 || v->renderHeight <= 0 || v->last_frame_depth_updated < 0) {
-			continue;
-		}
-		if (!vfb) {
-			vfb = v;
-			continue;
-		}
-		if (v->last_frame_depth_updated != vfb->last_frame_depth_updated) {
-			if (v->last_frame_depth_updated > vfb->last_frame_depth_updated) {
-				vfb = v;
-			}
-			continue;
-		}
-		const int64_t area = (int64_t)v->renderWidth * v->renderHeight;
-		const int64_t bestArea = (int64_t)vfb->renderWidth * vfb->renderHeight;
-		const int64_t diff = area > wantArea ? area - wantArea : wantArea - area;
-		const int64_t bestDiff = bestArea > wantArea ? bestArea - wantArea : wantArea - bestArea;
-		if (diff < bestDiff) {
-			vfb = v;
+		if (v->fbo && v->renderWidth >= 9 && v->renderHeight >= 9) {
+			candidates.push_back(v);
 		}
 	}
-	if (!vfb) {
+	std::sort(candidates.begin(), candidates.end(), [wantArea](const VirtualFramebuffer *a, const VirtualFramebuffer *b) {
+		if (a->last_frame_depth_updated != b->last_frame_depth_updated) {
+			return a->last_frame_depth_updated > b->last_frame_depth_updated;
+		}
+		const int64_t aa = (int64_t)a->renderWidth * a->renderHeight;
+		const int64_t ba = (int64_t)b->renderWidth * b->renderHeight;
+		const int64_t adiff = aa > wantArea ? aa - wantArea : wantArea - aa;
+		const int64_t bdiff = ba > wantArea ? ba - wantArea : wantArea - ba;
+		return adiff < bdiff;
+	});
+	if (candidates.empty()) {
 		ShaderHunt::SetSceneDepth(0, 0);
-		ShaderHunt::WriteDepthProbe("no framebuffer has had depth written yet");
+		ShaderHunt::WriteDepthProbe("no framebuffer to sample");
 		return;
 	}
 
-	// The middle of the picture, where a crosshair sits. One pixel is not enough: an aim point often
-	// falls on the gap between two objects, so a window is read and its nearest values are what the
-	// depth is taken from. Same idea as the 3D injection tools.
-	const int w = std::min(9, (int)vfb->renderWidth);
-	const int h = std::min(9, (int)vfb->renderHeight);
-	const int x = vfb->renderWidth / 2 - w / 2;
-	const int y = vfb->renderHeight / 2 - h / 2;
-	// Every so often the same window is read again with a wait, and every framebuffer is listed. A
-	// depth buffer that reads empty every way can then be told apart from one whose delayed copy is
-	// what's broken, and from a buffer that is not the one the 3D went into.
 	static int samples = 0;
 	const bool report = (++samples % 30) == 0;
 
-	uint16_t depths[9 * 9] = {};
-	// Delayed: a blocking readback stalls, and the value is a frame or two old, which the draw
-	// tolerates.
-	const bool copied = ReadbackDepthbuffer(vfb->fbo, x, y, w, h, depths, w, w, h, Draw::ReadbackMode::OLD_DATA_OK);
-	uint16_t usable[9 * 9];
+	VirtualFramebuffer *won = nullptr;
+	uint16_t pick = 0;
 	int count = 0;
 	uint16_t lo = 0xFFFF, hi = 0;
-	if (copied) {
+	std::string trail;
+	for (VirtualFramebuffer *v : candidates) {
+		// The middle of the picture, where a crosshair sits. One pixel is not enough: an aim point often
+		// falls on the gap between two objects, so a window is read and its nearest values are what the
+		// depth is taken from. Same idea as the 3D injection tools.
+		const int w = std::min(9, (int)v->renderWidth);
+		const int h = std::min(9, (int)v->renderHeight);
+		const int x = v->renderWidth / 2 - w / 2;
+		const int y = v->renderHeight / 2 - h / 2;
+		uint16_t depths[9 * 9] = {};
+		// Delayed: a blocking readback stalls and, worse, submits the frame mid-draw. The value is a
+		// frame or two old, which the draw tolerates.
+		if (!ReadbackDepthbuffer(v->fbo, x, y, w, h, depths, w, w, h, Draw::ReadbackMode::OLD_DATA_OK)) {
+			if (report) {
+				trail += StringFromFormat(" %08X:noready", v->fb_address);
+			}
+			continue;
+		}
+		uint16_t usable[9 * 9];
+		int n = 0;
+		uint16_t l = 0xFFFF, h2 = 0;
 		for (int i = 0; i < w * h; i++) {
 			// 0 is what a buffer never written comes back as.
 			if (depths[i] > 0) {
-				usable[count++] = depths[i];
-				lo = std::min(lo, depths[i]);
-				hi = std::max(hi, depths[i]);
+				usable[n++] = depths[i];
+				l = std::min(l, depths[i]);
+				h2 = std::max(h2, depths[i]);
 			}
 		}
-	}
-	int at = 0;
-	if (count > 0) {
+		if (report) {
+			trail += StringFromFormat(" %08X:%d/%d", v->fb_address, n, w * h);
+		}
+		if (n == 0) {
+			continue;
+		}
+		won = v;
+		count = n;
+		lo = l;
+		hi = h2;
 		// Nearest, but one past the very nearest: a speck of geometry (or the reticle itself, if the
 		// game has it write depth) must not pull the whole draw to its depth.
-		at = std::min(2, count - 1);
-		std::nth_element(usable, usable + at, usable + count);
-		ShaderHunt::SetSceneDepth(usable[at], count);
+		const int at = std::min(2, n - 1);
+		std::nth_element(usable, usable + at, usable + n);
+		pick = usable[at];
+		break;
+	}
+
+	if (won) {
+		ShaderHunt::SetSceneDepth(pick, count);
 	} else {
 		ShaderHunt::SetSceneDepth(0, 0);
 	}
-
 	if (!report) {
 		return;
 	}
-
-	std::string line = StringFromFormat("fb %08X %dx%d: %s win %d/%d", vfb->fb_address, vfb->renderWidth, vfb->renderHeight, copied ? "delayed" : "delayed not ready", count, w * h);
+	std::string line = won ? StringFromFormat("depth from %08X: %d -> %d (%d..%d) w %.2f", won->fb_address, count, pick, lo, hi, ShaderHunt::SceneDepthW())
+		: std::string("no framebuffer window has depth");
 	line += "; ";
 	line += ShaderHunt::TakeDepthDrawCounts();
-	if (count > 0) {
-		line += StringFromFormat(" -> %d (%d..%d) w %.2f", usable[at], lo, hi, ShaderHunt::SceneDepthW());
-	}
-	// Control read: the same window, waiting for it.
-	uint16_t block[9 * 9] = {};
-	if (ReadbackDepthbuffer(vfb->fbo, x, y, w, h, block, w, w, h, Draw::ReadbackMode::BLOCK)) {
-		int bnz = 0;
-		uint16_t blo = 0xFFFF, bhi = 0;
-		for (int i = 0; i < w * h; i++) {
-			if (block[i] > 0) {
-				bnz++;
-				blo = std::min(blo, block[i]);
-				bhi = std::max(bhi, block[i]);
-			}
-		}
-		line += StringFromFormat("; block %d/%d (%d..%d)", bnz, w * h, bnz ? blo : 0, bhi);
-	} else {
-		line += "; block failed";
-	}
 	line += "; vfbs";
 	for (VirtualFramebuffer *v : vfbs_) {
 		line += StringFromFormat(" %08X %dx%d@%d%s", v->fb_address, v->renderWidth, v->renderHeight, v->last_frame_depth_updated, v->fbo ? "" : "(nofbo)");
 	}
-	// The middle of every framebuffer: if the 3D depth is somewhere, this says which one has it.
-	for (VirtualFramebuffer *v : vfbs_) {
-		if (!v->fbo || v->renderWidth < 3 || v->renderHeight < 3) {
-			continue;
-		}
-		uint16_t d[9] = {};
-		if (!ReadbackDepthbuffer(v->fbo, v->renderWidth / 2 - 1, v->renderHeight / 2 - 1, 3, 3, d, 3, 3, 3, Draw::ReadbackMode::OLD_DATA_OK)) {
-			line += StringFromFormat("; %08X not ready", v->fb_address);
-			continue;
-		}
-		int nz = 0;
-		uint16_t mx = 0;
-		for (int i = 0; i < 9; i++) {
-			if (d[i]) {
-				nz++;
-				mx = std::max(mx, d[i]);
-			}
-		}
-		line += StringFromFormat("; %08X %d/9 max %d", v->fb_address, nz, mx);
-	}
-	// The colour at the same point, through the same call: if it comes back non-black the buffer and the
-	// rectangle are right and it is the depth image that has nothing in it.
-	uint8_t color[4] = {};
-	if (draw_->CopyFramebufferToMemory(vfb->fbo, Draw::Aspect::COLOR_BIT,
-		vfb->renderWidth / 2, vfb->renderHeight / 2, 1, 1,
-		Draw::DataFormat::R8G8B8A8_UNORM, color, 1, Draw::ReadbackMode::OLD_DATA_OK, "depth probe color")) {
-		line += StringFromFormat("; color %02X%02X%02X%02X", color[0], color[1], color[2], color[3]);
-	} else {
-		line += "; color not ready";
-	}
+	line += ";";
+	line += trail;
 	ShaderHunt::WriteDepthProbe(line);
 }
 
