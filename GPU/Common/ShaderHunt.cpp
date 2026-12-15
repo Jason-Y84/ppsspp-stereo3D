@@ -467,10 +467,6 @@ static int depthProbeCountdown = 0;
 static std::vector<std::string> depthProbeLines;
 
 void WriteDepthProbe(const std::string &line) {
-	if (--depthProbeCountdown > 0) {
-		return;
-	}
-	depthProbeCountdown = 30;
 	depthProbeLines.push_back(line);
 	if (depthProbeLines.size() > 12) {
 		depthProbeLines.erase(depthProbeLines.begin());

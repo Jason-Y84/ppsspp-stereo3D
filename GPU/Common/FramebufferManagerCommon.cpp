@@ -160,36 +160,69 @@ void FramebufferManagerCommon::SampleSceneDepth() {
 	const int h = std::min(9, (int)vfb->renderHeight);
 	const int x = vfb->renderWidth / 2 - w / 2;
 	const int y = vfb->renderHeight / 2 - h / 2;
+	// Every so often the same window is read again with a wait, and every framebuffer is listed. A
+	// depth buffer that reads empty every way can then be told apart from one whose delayed copy is
+	// what's broken, and from a buffer that is not the one the 3D went into.
+	static int samples = 0;
+	const bool report = (++samples % 30) == 0;
+
 	uint16_t depths[9 * 9] = {};
-	// Delayed: a blocking readback here submits the frame and leaves the screen black, and it stalls.
-	// The value is a frame or two old, which the draw already tolerates.
-	if (!ReadbackDepthbuffer(vfb->fbo, x, y, w, h, depths, w, w, h, Draw::ReadbackMode::OLD_DATA_OK)) {
-		ShaderHunt::SetSceneDepth(0, 0);
-		ShaderHunt::WriteDepthProbe(StringFromFormat("fb %08X %dx%d: no finished copy yet", vfb->fb_address, vfb->renderWidth, vfb->renderHeight));
-		return;
-	}
+	// Delayed: a blocking readback stalls, and the value is a frame or two old, which the draw
+	// tolerates.
+	const bool copied = ReadbackDepthbuffer(vfb->fbo, x, y, w, h, depths, w, w, h, Draw::ReadbackMode::OLD_DATA_OK);
 	uint16_t usable[9 * 9];
 	int count = 0;
 	uint16_t lo = 0xFFFF, hi = 0;
-	for (int i = 0; i < w * h; i++) {
-		// 0 is what a buffer never written comes back as.
-		if (depths[i] > 0) {
-			usable[count++] = depths[i];
-			lo = std::min(lo, depths[i]);
-			hi = std::max(hi, depths[i]);
+	if (copied) {
+		for (int i = 0; i < w * h; i++) {
+			// 0 is what a buffer never written comes back as.
+			if (depths[i] > 0) {
+				usable[count++] = depths[i];
+				lo = std::min(lo, depths[i]);
+				hi = std::max(hi, depths[i]);
+			}
 		}
 	}
-	if (count == 0) {
+	int at = 0;
+	if (count > 0) {
+		// Nearest, but one past the very nearest: a speck of geometry (or the reticle itself, if the
+		// game has it write depth) must not pull the whole draw to its depth.
+		at = std::min(2, count - 1);
+		std::nth_element(usable, usable + at, usable + count);
+		ShaderHunt::SetSceneDepth(usable[at], count);
+	} else {
 		ShaderHunt::SetSceneDepth(0, 0);
-		ShaderHunt::WriteDepthProbe(StringFromFormat("fb %08X %dx%d window all 0 at %d,%d (updated flip %d)", vfb->fb_address, vfb->renderWidth, vfb->renderHeight, x, y, vfb->last_frame_depth_updated));
+	}
+
+	if (!report) {
 		return;
 	}
-	// Nearest, but one past the very nearest: a speck of geometry (or the reticle itself, if the game
-	// has it write depth) must not pull the whole draw to its depth.
-	const int at = std::min(2, count - 1);
-	std::nth_element(usable, usable + at, usable + count);
-	ShaderHunt::SetSceneDepth(usable[at], count);
-	ShaderHunt::WriteDepthProbe(StringFromFormat("fb %08X %dx%d win %d/%d -> %d (%d..%d) w %.2f", vfb->fb_address, vfb->renderWidth, vfb->renderHeight, count, w * h, usable[at], lo, hi, ShaderHunt::SceneDepthW()));
+
+	std::string line = StringFromFormat("fb %08X %dx%d: %s win %d/%d", vfb->fb_address, vfb->renderWidth, vfb->renderHeight, copied ? "delayed" : "delayed not ready", count, w * h);
+	if (count > 0) {
+		line += StringFromFormat(" -> %d (%d..%d) w %.2f", usable[at], lo, hi, ShaderHunt::SceneDepthW());
+	}
+	// Control read: the same window, waiting for it.
+	uint16_t block[9 * 9] = {};
+	if (ReadbackDepthbuffer(vfb->fbo, x, y, w, h, block, w, w, h, Draw::ReadbackMode::BLOCK)) {
+		int bnz = 0;
+		uint16_t blo = 0xFFFF, bhi = 0;
+		for (int i = 0; i < w * h; i++) {
+			if (block[i] > 0) {
+				bnz++;
+				blo = std::min(blo, block[i]);
+				bhi = std::max(bhi, block[i]);
+			}
+		}
+		line += StringFromFormat("; block %d/%d (%d..%d)", bnz, w * h, bnz ? blo : 0, bhi);
+	} else {
+		line += "; block failed";
+	}
+	line += "; vfbs";
+	for (VirtualFramebuffer *v : vfbs_) {
+		line += StringFromFormat(" %08X %dx%d@%d%s", v->fb_address, v->renderWidth, v->renderHeight, v->last_frame_depth_updated, v->fbo ? "" : "(nofbo)");
+	}
+	ShaderHunt::WriteDepthProbe(line);
 }
 
 void FramebufferManagerCommon::BeginFrame(const DisplayLayoutConfig &config) {
