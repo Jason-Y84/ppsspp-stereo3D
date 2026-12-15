@@ -466,21 +466,39 @@ void NoteSceneProjection(const float *proj, float vpScaleZ, float vpOffsetZ) {
 static int depthProbeCountdown = 0;
 static std::vector<std::string> depthProbeLines;
 
-static bool depthWritesSinceProbe = false;
-static bool depthReadsSinceProbe = false;
+static bool depthGeomWrites = false;
+static bool depthClearWrites = false;
+static bool depthReads = false;
 
-void NoteDepthDraw(bool writing) {
+void NoteDepthDraw(bool writing, bool clearing) {
 	if (writing) {
-		depthWritesSinceProbe = true;
+		if (clearing) {
+			depthClearWrites = true;
+		} else {
+			depthGeomWrites = true;
+		}
 	} else {
-		depthReadsSinceProbe = true;
+		depthReads = true;
 	}
 }
 
 std::string TakeDepthDrawCounts() {
-	std::string s = StringFromFormat("depth draws %s%s", depthWritesSinceProbe ? "write" : "nowrite", depthReadsSinceProbe ? "+read" : "");
-	depthWritesSinceProbe = false;
-	depthReadsSinceProbe = false;
+	std::string s = "depth draws";
+	if (depthGeomWrites) {
+		s += " write";
+	}
+	if (depthClearWrites) {
+		s += " clear";
+	}
+	if (depthReads) {
+		s += " read";
+	}
+	if (!depthGeomWrites && !depthClearWrites && !depthReads) {
+		s += " none";
+	}
+	depthGeomWrites = false;
+	depthClearWrites = false;
+	depthReads = false;
 	return s;
 }
 

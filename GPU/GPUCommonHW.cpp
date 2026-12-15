@@ -757,7 +757,7 @@ void GPUCommonHW::CheckDepthUsage(VirtualFramebuffer *vfb) {
 		}
 
 		if (isWritingDepth || isReadingDepth) {
-			ShaderHunt::NoteDepthDraw(isWritingDepth);
+			ShaderHunt::NoteDepthDraw(isWritingDepth, isClearingDepth);
 			gstate_c.usingDepth = true;
 			gstate_c.clearingDepth = isClearingDepth;
 			auto markDepthUsed = [&]() {

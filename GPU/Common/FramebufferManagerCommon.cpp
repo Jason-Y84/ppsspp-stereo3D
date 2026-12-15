@@ -224,6 +224,16 @@ void FramebufferManagerCommon::SampleSceneDepth() {
 	for (VirtualFramebuffer *v : vfbs_) {
 		line += StringFromFormat(" %08X %dx%d@%d%s", v->fb_address, v->renderWidth, v->renderHeight, v->last_frame_depth_updated, v->fbo ? "" : "(nofbo)");
 	}
+	// The colour at the same point, through the same call: if it comes back non-black the buffer and the
+	// rectangle are right and it is the depth image that has nothing in it.
+	uint8_t color[4] = {};
+	if (draw_->CopyFramebufferToMemory(vfb->fbo, Draw::Aspect::COLOR_BIT,
+		vfb->renderWidth / 2, vfb->renderHeight / 2, 1, 1,
+		Draw::DataFormat::R8G8B8A8_UNORM, color, 1, Draw::ReadbackMode::OLD_DATA_OK, "depth probe color")) {
+		line += StringFromFormat("; color %02X%02X%02X%02X", color[0], color[1], color[2], color[3]);
+	} else {
+		line += "; color not ready";
+	}
 	ShaderHunt::WriteDepthProbe(line);
 }
 
