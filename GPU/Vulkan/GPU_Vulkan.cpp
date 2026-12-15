@@ -297,6 +297,12 @@ void GPU_Vulkan::BeginHostFrame(const DisplayLayoutConfig &config) {
 void GPU_Vulkan::EndHostFrame() {
 	VulkanContext *vulkan = (VulkanContext*)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
 
+	// The emulated frame's draws are recorded, so this is the last point outside the presentation pass.
+	// Queued in CopyDisplayToOutput instead it crashes the presentation path.
+	if (framebufferManager_ && ShaderHunt::WantsSceneDepth() && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+		framebufferManager_->SampleSceneDepth();
+	}
+
 	drawEngine_.EndFrame();
 
 	GPUCommonHW::EndHostFrame();
