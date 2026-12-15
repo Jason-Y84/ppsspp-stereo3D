@@ -47,6 +47,8 @@ static int round = 0;
 static int hits = 0;
 static std::vector<std::string> ids;
 static std::string label;
+// What the last key did or why it could not, shown on the readout until the next key.
+static std::string hint;
 // Vertex shaders kept out of the stereo offset. Keyed by the ID as computed, with the
 // SIMPLE_STEREO bit still in it, which is what the hunt readout shows.
 static std::vector<uint64_t> gates;
@@ -367,6 +369,23 @@ static void CycleSig(int delta) {
 	BuildLabel();
 }
 
+// Whether a per-draw key (5, 6, 8) has a draw to name. The walk only lists the draws of the selected
+// shader made since it was turned on, so an icon that is off screen at that moment leaves nothing to
+// step onto, and the key would do nothing for a reason the user cannot see.
+static bool WalkHasDraw() {
+	if (!sigMode) {
+		return false;
+	}
+	if (walkKinds.empty()) {
+		hint = "WALK ON: NO DRAW YET, SHOW IT";
+		return false;
+	}
+	if (sigIndex >= (int)walkKinds.size()) {
+		sigIndex = 0;
+	}
+	return true;
+}
+
 // False when no draw with this shader has been seen yet, which is what key 9 needs to say.
 static bool LastDrawStateOf(uint64_t fsId, uint32_t *sig) {
 	const uint64_t key = PortableFSKey(fsId);
@@ -619,6 +638,9 @@ static uint64_t IdValue(const std::string &id) {
 static void BuildLabel() {
 	if (index < 0 || index >= (int)ids.size()) {
 		label = StringFromFormat("HUNT %s -/- R%d PRESS 1-2", TypePrefix(), round);
+		if (!hint.empty()) {
+			label = hint + " | " + label;
+		}
 		return;
 	}
 	const uint64_t value = IdValue(ids[index]);
@@ -651,6 +673,14 @@ static void BuildLabel() {
 			count > 0 && PsSigFlatAny(fsShown, shown) ? " FLAT" : "",
 			count > 0 && PsSigStereoAny(fsShown, shown) ? " STEREO" : "",
 			hasDepth ? (depthLive ? " DEPTH" : " DEPTH-NOSAMPLE") : "");
+		if (count == 0) {
+			label += " | WAIT: THIS SHADER NOT DRAWN";
+		}
+	}
+	// What the key did goes first: the line already runs long, and the end of it is what falls off the
+	// screen.
+	if (!hint.empty()) {
+		label = hint + " | " + label;
 	}
 }
 
@@ -710,6 +740,9 @@ void Key(int keyCode) {
 	if (keyCode >= NKCODE_NUMPAD_0 && keyCode <= NKCODE_NUMPAD_9) {
 		keyCode = NKCODE_0 + (keyCode - NKCODE_NUMPAD_0);
 	}
+	// A key that does nothing says why on the readout: the log is not visible while playing, and a key
+	// that silently declines looks the same as one that is not wired up.
+	hint.clear();
 	switch (keyCode) {
 	case NKCODE_0:
 		visible = !visible;
@@ -759,7 +792,7 @@ void Key(int keyCode) {
 		if (!visible) {
 			break;
 		}
-		if (sigMode && sigIndex < (int)walkKinds.size()) {
+		if (WalkHasDraw()) {
 			// Following the depth belongs to one draw, the way key 6 and key 8 pick one out. The rule
 			// names the draw by its shader pair and its state, so it does not matter whether the draw was
 			// found through its pixel shader or its vertex shader.
@@ -788,16 +821,19 @@ void Key(int keyCode) {
 			}
 			SavePsSig(PsSigDepthPath(), psSigDepth);
 			INFO_LOG(Log::G3D, "Shader hunt: %d draw states following the depth (%s, state %08X)", (int)psSigDepth.size(), added ? "added" : "removed", sig);
+			hint = added ? "DEPTH ON" : "DEPTH OFF";
 			BuildLabel();
 			break;
 		}
 		if (type == SHADER_TYPE_FRAGMENT) {
 			// Following the depth belongs to one draw of a shader pair, so it needs the walk.
+			hint = "NEED WALK: PRESS 9";
 			WARN_LOG(Log::G3D, "Shader hunt: following the depth is per draw, press 9 for the draw walk");
 			break;
 		}
 		if (index < 0 || index >= (int)ids.size()) {
 			// The offset only exists in the vertex shader, so gating a pixel shader would do nothing.
+			hint = "PICK A SHADER: 1 OR 2";
 			WARN_LOG(Log::G3D, "Shader hunt: gating needs a vertex shader, press 4 to switch");
 			break;
 		}
@@ -806,6 +842,7 @@ void Key(int keyCode) {
 			const bool added = ToggleId(&gates, PortableVSKey(IdValue(ids[index])));
 			SaveIds(GatesPath(), gates);
 			INFO_LOG(Log::G3D, "Shader hunt: %d gated vertex shaders (%s)", (int)gates.size(), added ? "added" : "removed");
+			hint = added ? "GATE ON" : "GATE OFF";
 			BuildLabel();
 		}
 		break;
@@ -813,7 +850,7 @@ void Key(int keyCode) {
 		if (!visible) {
 			break;
 		}
-		if (sigMode && sigIndex < (int)walkKinds.size()) {
+		if (WalkHasDraw()) {
 			// Inside the walk this forces one draw into the offset, the way key 8 holds one flat. The
 			// shader pair on its own cannot say it: every draw of it would take the offset. Works
 			// whichever shader the walk was entered through.
@@ -851,12 +888,14 @@ void Key(int keyCode) {
 				}
 				SavePsSig(PsSigStereoPath(), psSigStereo);
 				INFO_LOG(Log::G3D, "Shader hunt: %d draw states forced into the stereo offset (%s, state %08X)", (int)psSigStereo.size(), added ? "added" : "removed", sig);
+				hint = added ? "STEREO ON" : "STEREO OFF";
 				BuildLabel();
 				break;
 			}
 		}
 		if (type != SHADER_TYPE_FRAGMENT) {
 			// One draw at a time is picked out in the walk, whichever shader it was found through.
+			hint = "NEED WALK: PRESS 9 (7=WHOLE VS)";
 			WARN_LOG(Log::G3D, "Shader hunt: one draw at a time needs the walk, press 9 (key 7 forces the whole vertex shader)");
 			break;
 		}
@@ -879,6 +918,7 @@ void Key(int keyCode) {
 			}
 			SaveIds(PsStereoPath(), psStereo);
 			INFO_LOG(Log::G3D, "Shader hunt: %d pixel shaders wanting the stereo offset (%s)", (int)psStereo.size(), added ? "added" : "removed");
+			hint = added ? "PS STEREO ON" : "PS STEREO OFF";
 			BuildLabel();
 		}
 		break;
@@ -886,12 +926,13 @@ void Key(int keyCode) {
 		if (!visible) {
 			break;
 		}
-		if (sigMode && sigIndex < (int)walkKinds.size()) {
+		if (WalkHasDraw()) {
 			// Inside the state walk this holds one draw flat, which is the only way to separate two
 			// draws that share the whole shader pair. Works whichever shader the walk was entered
 			// through.
 			{
-				LoadFlatSigs();				const uint64_t vs = walkKinds[sigIndex].vs;
+				LoadFlatSigs();
+				const uint64_t vs = walkKinds[sigIndex].vs;
 				const uint64_t key = walkKinds[sigIndex].fs;
 				const uint32_t sig = walkKinds[sigIndex].sig;
 				auto it = std::find_if(psSig.begin(), psSig.end(), [vs, key, sig](const PsSigEntry &entry) {
@@ -914,18 +955,21 @@ void Key(int keyCode) {
 				}
 				SavePsSig(PsSigPath(), psSig);
 				INFO_LOG(Log::G3D, "Shader hunt: %d draw states kept flat (%s, state %08X)", (int)psSig.size(), added ? "added" : "removed", sig);
+				hint = added ? "FLAT ON" : "FLAT OFF";
 				BuildLabel();
 				break;
 			}
 		}
 		if (type != SHADER_TYPE_FRAGMENT) {
 			// One draw at a time is picked out in the walk, whichever shader it was found through.
+			hint = "NEED WALK: PRESS 9 (5=GATE)";
 			WARN_LOG(Log::G3D, "Shader hunt: holding one draw flat needs the walk, press 9 (key 5 gates the whole vertex shader)");
 			break;
 		}
 		if (index < 0 || index >= (int)ids.size()) {
 			// Holding one pixel shader flat while its vertex shader offsets the rest of them needs a
 			// pixel shader selected.
+			hint = "PICK A SHADER: 1 OR 2";
 			WARN_LOG(Log::G3D, "Shader hunt: keeping a draw flat is per pixel shader, press 4 to switch");
 			break;
 		}
@@ -941,6 +985,7 @@ void Key(int keyCode) {
 			}
 			SaveIds(PsFlatPath(), psFlat);
 			INFO_LOG(Log::G3D, "Shader hunt: %d pixel shaders kept out of the stereo offset (%s)", (int)psFlat.size(), added ? "added" : "removed");
+			hint = added ? "PS FLAT ON" : "PS FLAT OFF";
 			BuildLabel();
 		}
 		break;
@@ -951,11 +996,13 @@ void Key(int keyCode) {
 		if (type != SHADER_TYPE_VERTEX || index < 0 || index >= (int)ids.size()) {
 			// The offset is decided per draw, and this key forces it for every draw of this vertex
 			// shader. It needs a vertex shader selected.
+			hint = "PICK A VERTEX SHADER: 4 THEN 1-2";
 			WARN_LOG(Log::G3D, "Shader hunt: forcing the stereo offset is per vertex shader, press 4 to switch");
 			break;
 		}
 		if (GateVs(IdValue(ids[index]))) {
 			// A gated vertex shader is compiled without the offset code, so forcing it would do nothing.
+			hint = "THIS VS IS GATED: PRESS 5";
 			WARN_LOG(Log::G3D, "Shader hunt: this vertex shader is gated, press 5 to ungate it first");
 			break;
 		}
@@ -964,6 +1011,7 @@ void Key(int keyCode) {
 			const bool added = ToggleId(&vsStereo, PortableVSKey(IdValue(ids[index])));
 			SaveIds(VsStereoPath(), vsStereo);
 			INFO_LOG(Log::G3D, "Shader hunt: %d vertex shaders forced into the stereo offset (%s)", (int)vsStereo.size(), added ? "added" : "removed");
+			hint = added ? "VS STEREO ON" : "VS STEREO OFF";
 			BuildLabel();
 		}
 		break;
@@ -973,6 +1021,7 @@ void Key(int keyCode) {
 		}
 		if (index < 0 || index >= (int)ids.size()) {
 			// Walking the draws of one shader needs a shader selected first.
+			hint = "PICK A SHADER: 1 OR 2";
 			WARN_LOG(Log::G3D, "Shader hunt: picking one draw apart needs a shader selected, press 1 or 2");
 			break;
 		}
@@ -983,6 +1032,7 @@ void Key(int keyCode) {
 		walkFullLogged = false;
 		walkListLogsLeft = 64;
 		walkSkipLogsLeft = 64;
+		hint = sigMode ? "WALK ON" : "WALK OFF";
 		// The list is rebuilt from the draws made after this point, so only the material on screen now
 		// can be stepped onto.
 		INFO_LOG(Log::G3D, "Shader hunt: draw state walk %s for %s %016llX", sigMode ? "on" : "off", TypePrefix(),
