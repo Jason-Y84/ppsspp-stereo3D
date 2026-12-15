@@ -327,10 +327,9 @@ bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTra
 	const bool softwareInScene = !hwTransform && psWantsStereo;
 	const bool wantsOffset = !(psWantsFlat || ShaderHunt::PsSigFlat(vsId, fsId, sig)) && (sigWantsStereo || sigWantsDepth || vsWantsStereo || (hwTransform ? (perspective || psWantsStereo) : softwareInScene));
 	const float sep = wantsOffset ? cfgSep : 0.0f;
-	// A draw picked out by hand is one whose depth turned out not to be usable (a screen-space effect
-	// that shares its shaders with the HUD). With conv = 0 the depth term is 1 wherever it sits, so it
-	// gets exactly one separation towards the far plane: the parallax distant geometry has, and never
-	// the inverted one a small w against a scene-sized convergence produces.
+	// A draw picked out by hand where its own w says nothing about depth (through mode's w is 1, and a
+	// scene-sized convergence against it inverts the offset) gets one separation towards the far plane
+	// instead: conv = 0 makes the depth term 1 wherever it sits.
 	float conv = 0.0f;
 	// What a draw following the picture's depth puts in the convergence term's place. It is a screen
 	// parallax factor rather than a clip w: the draw's own w is whatever the sprite was built with, and
@@ -357,6 +356,12 @@ bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTra
 			}
 		} else if (!sigWantsStereo) {
 			conv = cfgConv;
+		} else {
+			// One draw pulled into the offset by hand. A hardware transform draw's w is a real depth, so
+			// the scene's convergence puts it at the same parallax as the draws around it, which is the
+			// whole point of the key. A software transform draw's w is 1 in through mode and says
+			// nothing, so it keeps the fixed far-plane offset.
+			conv = hwTransform ? cfgConv : 0.0f;
 		}
 	}
 	if (sigWantsStereo || sigWantsDepth) {
