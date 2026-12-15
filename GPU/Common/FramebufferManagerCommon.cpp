@@ -229,11 +229,6 @@ void FramebufferManagerCommon::SampleSceneDepth() {
 
 void FramebufferManagerCommon::BeginFrame(const DisplayLayoutConfig &config) {
 	DecimateFBOs();
-	// Before the presentation pass starts, and while the buffer still holds the depth of the frame
-	// before this one, which is the frame the depth-following draws land on.
-	if (ShaderHunt::WantsSceneDepth() && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
-		SampleSceneDepth();
-	}
 	presentation_->BeginFrame(config);
 	currentRenderVfb_ = nullptr;
 	DiscardFramebufferCopy();
@@ -2002,6 +1997,12 @@ void FramebufferManagerCommon::SetViewport2D(int x, int y, int w, int h) {
 }
 
 void FramebufferManagerCommon::CopyDisplayToOutput(const DisplayLayoutConfig &config) {
+	// The frame's draws are done, so this is where the depth of the frame is final. A readback queued
+	// here runs after them, which one queued at BeginFrame does not: it runs before the frame's own
+	// passes, so it sees whatever the previous one left behind.
+	if (ShaderHunt::WantsSceneDepth() && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+		SampleSceneDepth();
+	}
 	// PresentationCommon sets all kinds of state, we can't rely on anything.
 	gstate_c.Dirty(DIRTY_ALL);
 	DiscardFramebufferCopy();
