@@ -67,11 +67,13 @@ float SceneDepthW();
 // The projection and viewport z transform of the last perspective draw, which is what turns a depth
 // buffer value back into the clip w the offset is computed from.
 void NoteSceneProjection(const float *proj, float vpScaleZ, float vpOffsetZ);
-// One depth sample from the middle of the picture: the nearest usable value of the window read back,
-// and how many of its texels were usable at all (0 when the readback brought nothing). Also writes
-// depth_probe.txt next to the hunt files, so a sample that decodes to nothing can be told apart from
-// one that says "far".
+// One depth sample from the middle of the picture. Zero depth (the far plane) and a readback that
+// brought nothing are different things and the draw behaves the same for both, so the caller reports
+// what it saw.
 void SetSceneDepth(uint16_t depth, int validTexels);
+// Appends a line to <game hunt>/depth_probe.txt, throttled and capped: a sample that decodes to
+// nothing and one that says "far" look identical from the picture.
+void WriteDepthProbe(const std::string &line);
 // The draw state of the draw being made right now: blend, depth, cull, texture format and the bound
 // texture. Key 9 steps through the states this shader is drawn with, one of them held flat at a time.
 uint32_t DrawStateSignature();

@@ -466,7 +466,7 @@ void NoteSceneProjection(const float *proj, float vpScaleZ, float vpOffsetZ) {
 static int depthProbeCountdown = 0;
 static std::vector<std::string> depthProbeLines;
 
-static void AddDepthProbe(const std::string &line) {
+void WriteDepthProbe(const std::string &line) {
 	if (--depthProbeCountdown > 0) {
 		return;
 	}
@@ -508,8 +508,6 @@ void SetSceneDepth(uint16_t depth, int validTexels) {
 	} else if (++misses > 30) {
 		sceneDepthW = 0.0f;
 	}
-	AddDepthProbe(StringFromFormat("depth %5d valid %2d -> w %8.2f (vpz %.1f %.1f, projz %.4f %.4f %.4f %.4f)",
-		depth, validTexels, w, sceneVpScaleZ, sceneVpOffsetZ, sceneProjZ[0], sceneProjZ[1], sceneProjZ[2], sceneProjZ[3]));
 }
 
 // DebugGetShaderIDs returns the raw bytes of the 64-bit shader ID, not text.
