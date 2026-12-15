@@ -153,36 +153,43 @@ void FramebufferManagerCommon::SampleSceneDepth() {
 	int count = 0;
 	uint16_t lo = 0xFFFF, hi = 0;
 	std::string trail;
+	// The screen's depth is brought down to a small grid through a shader, not copied out of the depth
+	// image: a copy only sees what is still in the image, and this game's depth image is already empty
+	// by the time the frame ends. The shader path is the one the debugger's depth view uses. 24x24
+	// across the screen puts the middle of the crosshair inside the centre four texels.
+	const int grid = 24;
+	const int mid = grid / 2;
 	for (VirtualFramebuffer *v : candidates) {
-		// The middle of the picture, where a crosshair sits. One pixel is not enough: an aim point often
-		// falls on the gap between two objects, so a window is read and its nearest values are what the
-		// depth is taken from. Same idea as the 3D injection tools.
-		const int w = std::min(9, (int)v->renderWidth);
-		const int h = std::min(9, (int)v->renderHeight);
-		const int x = v->renderWidth / 2 - w / 2;
-		const int y = v->renderHeight / 2 - h / 2;
-		uint16_t depths[9 * 9] = {};
-		// Delayed: a blocking readback stalls and, worse, submits the frame mid-draw. The value is a
-		// frame or two old, which the draw tolerates.
-		if (!ReadbackDepthbuffer(v->fbo, x, y, w, h, depths, w, w, h, Draw::ReadbackMode::OLD_DATA_OK)) {
+		uint16_t depths[grid * grid] = {};
+		// Delayed: a blocking readback stalls and, worse, submits the frame mid-presentation. The value
+		// is a frame or two old, which the draw tolerates.
+		if (!ReadbackDepthbuffer(v->fbo, 0, 0, (int)v->renderWidth, (int)v->renderHeight, depths, grid, grid, grid, Draw::ReadbackMode::OLD_DATA_OK)) {
 			if (report) {
 				trail += StringFromFormat(" %08X:noready", v->fb_address);
 			}
 			continue;
 		}
-		uint16_t usable[9 * 9];
+		// The centre four, and the second nearest of them: one texel of the aim point often holds a
+		// speck of something nearer (or the reticle itself, when the game has it write depth) that
+		// would otherwise pull the whole draw to its depth.
+		const int centre[4] = {
+			(mid - 1) * grid + (mid - 1), (mid - 1) * grid + mid,
+			mid * grid + (mid - 1), mid * grid + mid,
+		};
+		uint16_t usable[4];
 		int n = 0;
 		uint16_t l = 0xFFFF, h2 = 0;
-		for (int i = 0; i < w * h; i++) {
+		for (int i = 0; i < 4; i++) {
+			const uint16_t d = depths[centre[i]];
 			// 0 is what a buffer never written comes back as.
-			if (depths[i] > 0) {
-				usable[n++] = depths[i];
-				l = std::min(l, depths[i]);
-				h2 = std::max(h2, depths[i]);
+			if (d > 0) {
+				usable[n++] = d;
+				l = std::min(l, d);
+				h2 = std::max(h2, d);
 			}
 		}
 		if (report) {
-			trail += StringFromFormat(" %08X:%d/%d", v->fb_address, n, w * h);
+			trail += StringFromFormat(" %08X:%d/4(%d %d %d %d)", v->fb_address, n, depths[centre[0]], depths[centre[1]], depths[centre[2]], depths[centre[3]]);
 		}
 		if (n == 0) {
 			continue;
@@ -191,9 +198,7 @@ void FramebufferManagerCommon::SampleSceneDepth() {
 		count = n;
 		lo = l;
 		hi = h2;
-		// Nearest, but one past the very nearest: a speck of geometry (or the reticle itself, if the
-		// game has it write depth) must not pull the whole draw to its depth.
-		const int at = std::min(2, n - 1);
+		const int at = std::min(1, n - 1);
 		std::nth_element(usable, usable + at, usable + n);
 		pick = usable[at];
 		break;
