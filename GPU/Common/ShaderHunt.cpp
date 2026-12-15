@@ -530,14 +530,15 @@ void SetSceneDepth(uint16_t depth, int validTexels) {
 	}
 	// A few frames of smoothing: one depth unit is metres at a distance, and the offset is applied to
 	// a sprite, so a raw sample makes it jitter sideways. A large jump is a camera cut rather than
-	// jitter and snaps instead. Nothing usable for long enough and the draw falls back to the fixed
-	// far-plane offset.
+	// jitter and snaps instead. The buffer this game keeps its depth in only holds it some frames, so a
+	// good sample is held for a couple of seconds before giving up, which is what keeps the crosshair
+	// from alternating between following and not.
 	static int misses = 0;
 	if (w > 0.0f) {
 		misses = 0;
 		const bool cut = sceneDepthW <= 0.0f || w > sceneDepthW * 2.0f || w < sceneDepthW * 0.5f;
-		sceneDepthW = cut ? w : sceneDepthW + (w - sceneDepthW) * 0.35f;
-	} else if (++misses > 30) {
+		sceneDepthW = cut ? w : sceneDepthW + (w - sceneDepthW) * 0.2f;
+	} else if (++misses > 120) {
 		sceneDepthW = 0.0f;
 	}
 }

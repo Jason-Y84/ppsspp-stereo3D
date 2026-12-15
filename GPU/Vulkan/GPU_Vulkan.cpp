@@ -295,14 +295,7 @@ void GPU_Vulkan::BeginHostFrame(const DisplayLayoutConfig &config) {
 }
 
 void GPU_Vulkan::EndHostFrame() {
-	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
-
-	// The emulated frame's draws are all recorded now, so the 3D buffer's depth is final. A copy queued
-	// at BeginFrame instead runs before this frame's passes, and what the previous frame left is gone
-	// by then.
-	if (framebufferManager_ && ShaderHunt::WantsSceneDepth() && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
-		framebufferManager_->SampleSceneDepth();
-	}
+	VulkanContext *vulkan = (VulkanContext*)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
 
 	drawEngine_.EndFrame();
 

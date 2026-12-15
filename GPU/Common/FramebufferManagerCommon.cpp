@@ -1990,6 +1990,12 @@ void FramebufferManagerCommon::SetViewport2D(int x, int y, int w, int h) {
 }
 
 void FramebufferManagerCommon::CopyDisplayToOutput(const DisplayLayoutConfig &config) {
+	// Queued here, the copy lands after the frame's 3D draws and before the presentation pass, which is
+	// the only point where the scene's depth is still there: queued at the end of the host frame it
+	// reads empty, and the blocking kind submits the frame mid-presentation and crashes.
+	if (ShaderHunt::WantsSceneDepth() && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+		SampleSceneDepth();
+	}
 	// PresentationCommon sets all kinds of state, we can't rely on anything.
 	gstate_c.Dirty(DIRTY_ALL);
 	DiscardFramebufferCopy();
