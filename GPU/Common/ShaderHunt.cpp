@@ -282,6 +282,29 @@ bool VsWantsStereo(uint64_t vsId) {
 	return std::find(vsStereo.begin(), vsStereo.end(), PortableVSKey(vsId)) != vsStereo.end();
 }
 
+// Pulls the whole selected vertex shader into the offset, whatever the projection says about its draws.
+// Key 6 does this whenever the readout is on the vertex list, and key 7 is the same rule on a key of its
+// own, so both go through here.
+static void ToggleWholeVsStereo() {
+	if (index < 0 || index >= (int)ids.size()) {
+		hint = "PICK A VERTEX SHADER: 4 THEN 1-2";
+		WARN_LOG(Log::G3D, "Shader hunt: forcing the stereo offset is per vertex shader, press 4 to switch");
+		return;
+	}
+	if (GateVs(IdValue(ids[index]))) {
+		// A gated vertex shader is compiled without the offset code, so forcing it would do nothing.
+		hint = "THIS VS IS GATED: PRESS 8";
+		WARN_LOG(Log::G3D, "Shader hunt: this vertex shader is gated, press 8 to ungate it first");
+		return;
+	}
+	LoadIds(VsStereoPath(), &vsStereoLoaded, &vsStereo, "vertex shaders forced into the stereo offset");
+	const bool added = ToggleId(&vsStereo, PortableVSKey(IdValue(ids[index])));
+	SaveIds(VsStereoPath(), vsStereo);
+	INFO_LOG(Log::G3D, "Shader hunt: %d vertex shaders forced into the stereo offset (%s)", (int)vsStereo.size(), added ? "added" : "removed");
+	hint = added ? "VS STEREO ON" : "VS STEREO OFF";
+	BuildLabel();
+}
+
 bool PsWantsFlat(uint64_t fsId) {
 	LoadIds(PsFlatPath(), &psFlatLoaded, &psFlat, "pixel shaders kept out of the stereo offset");
 	return std::find(psFlat.begin(), psFlat.end(), PortableFSKey(fsId)) != psFlat.end();
@@ -825,25 +848,11 @@ void Key(int keyCode) {
 			BuildLabel();
 			break;
 		}
-		if (type == SHADER_TYPE_FRAGMENT) {
-			// Following the depth belongs to one draw of a shader pair, so it needs the walk.
+		if (!sigMode) {
+			// Following the depth is the one per-draw key: it names a draw in the walk. Holding a whole
+			// shader out of the offset is key 8, and pulling a whole one into it is key 6.
 			hint = "NEED WALK: PRESS 9";
 			WARN_LOG(Log::G3D, "Shader hunt: following the depth is per draw, press 9 for the draw walk");
-			break;
-		}
-		if (index < 0 || index >= (int)ids.size()) {
-			// The offset only exists in the vertex shader, so gating a pixel shader would do nothing.
-			hint = "PICK A SHADER: 1 OR 2";
-			WARN_LOG(Log::G3D, "Shader hunt: gating needs a vertex shader, press 4 to switch");
-			break;
-		}
-		{
-			LoadIds(GatesPath(), &gatesLoaded, &gates, "gated vertex shaders");
-			const bool added = ToggleId(&gates, PortableVSKey(IdValue(ids[index])));
-			SaveIds(GatesPath(), gates);
-			INFO_LOG(Log::G3D, "Shader hunt: %d gated vertex shaders (%s)", (int)gates.size(), added ? "added" : "removed");
-			hint = added ? "GATE ON" : "GATE OFF";
-			BuildLabel();
 		}
 		break;
 	case NKCODE_6:
@@ -893,16 +902,21 @@ void Key(int keyCode) {
 				break;
 			}
 		}
-		if (type != SHADER_TYPE_FRAGMENT) {
-			// One draw at a time is picked out in the walk, whichever shader it was found through.
-			hint = "NEED WALK: PRESS 9 (7=WHOLE VS)";
-			WARN_LOG(Log::G3D, "Shader hunt: one draw at a time needs the walk, press 9 (key 7 forces the whole vertex shader)");
+		if (sigMode) {
+			// In the walk this key is about the one draw, so with nothing to name it does nothing rather
+			// than quietly widening to the whole shader.
 			break;
 		}
 		if (index < 0 || index >= (int)ids.size()) {
-			// Software transform draws get no offset unless their pixel shader asks for it, so this key
-			// is the way to ask. It needs a pixel shader selected.
-			WARN_LOG(Log::G3D, "Shader hunt: the stereo offset is opted in per pixel shader, press 4 to switch");
+			// Outside the walk this pulls the whole selected shader into the offset.
+			hint = "PICK A SHADER: 1 OR 2";
+			WARN_LOG(Log::G3D, "Shader hunt: the whole-shader offset needs a shader selected, press 1 or 2");
+			break;
+		}
+		if (type == SHADER_TYPE_VERTEX) {
+			// The offset is compiled into the vertex shader anyway, so the whole-shader rule for it is
+			// the same one key 7 writes.
+			ToggleWholeVsStereo();
 			break;
 		}
 		{
@@ -960,17 +974,26 @@ void Key(int keyCode) {
 				break;
 			}
 		}
-		if (type != SHADER_TYPE_FRAGMENT) {
-			// One draw at a time is picked out in the walk, whichever shader it was found through.
-			hint = "NEED WALK: PRESS 9 (5=GATE)";
-			WARN_LOG(Log::G3D, "Shader hunt: holding one draw flat needs the walk, press 9 (key 5 gates the whole vertex shader)");
+		if (sigMode) {
+			// In the walk this key is about the one draw, so with nothing to name it does nothing rather
+			// than quietly widening to the whole shader.
 			break;
 		}
 		if (index < 0 || index >= (int)ids.size()) {
-			// Holding one pixel shader flat while its vertex shader offsets the rest of them needs a
-			// pixel shader selected.
+			// Outside the walk this holds the whole selected shader flat.
 			hint = "PICK A SHADER: 1 OR 2";
-			WARN_LOG(Log::G3D, "Shader hunt: keeping a draw flat is per pixel shader, press 4 to switch");
+			WARN_LOG(Log::G3D, "Shader hunt: holding a whole shader flat needs a shader selected, press 1 or 2");
+			break;
+		}
+		if (type == SHADER_TYPE_VERTEX) {
+			// A vertex shader holds flat by being compiled without the offset at all, which is the gate
+			// list; a pixel shader one is a uniform, so it has a list of its own below.
+			LoadIds(GatesPath(), &gatesLoaded, &gates, "gated vertex shaders");
+			const bool added = ToggleId(&gates, PortableVSKey(IdValue(ids[index])));
+			SaveIds(GatesPath(), gates);
+			INFO_LOG(Log::G3D, "Shader hunt: %d gated vertex shaders (%s)", (int)gates.size(), added ? "added" : "removed");
+			hint = added ? "GATE ON" : "GATE OFF";
+			BuildLabel();
 			break;
 		}
 		{
@@ -993,27 +1016,14 @@ void Key(int keyCode) {
 		if (!visible) {
 			break;
 		}
-		if (type != SHADER_TYPE_VERTEX || index < 0 || index >= (int)ids.size()) {
-			// The offset is decided per draw, and this key forces it for every draw of this vertex
-			// shader. It needs a vertex shader selected.
+		if (type != SHADER_TYPE_VERTEX) {
+			// The same rule key 6 applies to a selected vertex shader, on a key of its own: the offset is
+			// decided per draw, and this forces it for every draw of the shader.
 			hint = "PICK A VERTEX SHADER: 4 THEN 1-2";
 			WARN_LOG(Log::G3D, "Shader hunt: forcing the stereo offset is per vertex shader, press 4 to switch");
 			break;
 		}
-		if (GateVs(IdValue(ids[index]))) {
-			// A gated vertex shader is compiled without the offset code, so forcing it would do nothing.
-			hint = "THIS VS IS GATED: PRESS 5";
-			WARN_LOG(Log::G3D, "Shader hunt: this vertex shader is gated, press 5 to ungate it first");
-			break;
-		}
-		{
-			LoadIds(VsStereoPath(), &vsStereoLoaded, &vsStereo, "vertex shaders forced into the stereo offset");
-			const bool added = ToggleId(&vsStereo, PortableVSKey(IdValue(ids[index])));
-			SaveIds(VsStereoPath(), vsStereo);
-			INFO_LOG(Log::G3D, "Shader hunt: %d vertex shaders forced into the stereo offset (%s)", (int)vsStereo.size(), added ? "added" : "removed");
-			hint = added ? "VS STEREO ON" : "VS STEREO OFF";
-			BuildLabel();
-		}
+		ToggleWholeVsStereo();
 		break;
 	case NKCODE_9:
 		if (!visible) {
