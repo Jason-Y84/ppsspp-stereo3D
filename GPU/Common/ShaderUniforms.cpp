@@ -341,7 +341,17 @@ bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTra
 			// Sep * (1 - conv / w) is the parallax of the surface at clip w, so the distance read back
 			// from the depth buffer is where this draw has to land. Without a sample yet, conv = 0 keeps
 			// the fixed far-plane offset it had before.
-			const float w = ShaderHunt::SceneDepthW();
+			// The depth is the one under this draw, not the one in the middle of the picture: a nametag
+			// above a character's head has to follow that character. The scissor is the only thing that
+			// says where a draw is; games that set it to the whole screen fall back to the middle.
+			const int rtW = std::max(1, (int)gstate_c.curRTWidth);
+			const int rtH = std::max(1, (int)gstate_c.curRTHeight);
+			const float u = (gstate.getScissorX1() + gstate.getScissorX2()) * 0.5f / (float)rtW;
+			const float v = (gstate.getScissorY1() + gstate.getScissorY2()) * 0.5f / (float)rtH;
+			float w = ShaderHunt::SceneDepthWAt(u, v);
+			if (w <= 0.0f) {
+				w = ShaderHunt::SceneDepthW();
+			}
 			if (w > 0.0f) {
 				depthParallax = cfgConv / w;
 			}

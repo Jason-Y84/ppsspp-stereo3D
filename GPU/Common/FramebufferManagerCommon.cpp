@@ -163,18 +163,26 @@ void FramebufferManagerCommon::SampleSceneDepthOf(VirtualFramebuffer *vfb) {
 		}
 	}
 	uint16_t pick = 0;
+	int valid = 0;
+	if (copied) {
+		for (int i = 0; i < grid * grid; i++) {
+			if (depths[i] > 0) {
+				valid++;
+			}
+		}
+	}
 	if (count > 0) {
 		const int at = std::min(1, count - 1);
 		std::nth_element(usable, usable + at, usable + count);
 		pick = usable[at];
 	}
-	ShaderHunt::SetSceneDepth(pick, count);
+	ShaderHunt::SetSceneDepthGrid(depths, valid);
 
 	if (!report) {
 		return;
 	}
-	std::string line = StringFromFormat("%08X %dx%d %s: %d/4 (%d %d %d %d)", vfb->fb_address, vfb->renderWidth, vfb->renderHeight,
-		copied ? "copied" : "not ready", count, depths[centre[0]], depths[centre[1]], depths[centre[2]], depths[centre[3]]);
+	std::string line = StringFromFormat("%08X %dx%d %s: %d/4 (%d %d %d %d) valid %d", vfb->fb_address, vfb->renderWidth, vfb->renderHeight,
+		copied ? "copied" : "not ready", count, depths[centre[0]], depths[centre[1]], depths[centre[2]], depths[centre[3]], valid);
 	if (count > 0) {
 		line += StringFromFormat(" -> %d (%d..%d) w %.2f", pick, lo, hi, ShaderHunt::SceneDepthW());
 	}

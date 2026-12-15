@@ -86,6 +86,14 @@ static bool psSigDepthLoaded = false;
 // The depth of the middle of the picture in clip w units, the term the offset formula works in. Zero
 // until the first usable sample, and a following draw then keeps the fixed far-plane offset.
 static float sceneDepthW = 0.0f;
+// The same reading for the whole picture, as a square grid, so a draw can take the depth of the surface
+// it covers instead of the middle of the screen. A nametag sits above a character's head, where the
+// middle of the screen holds something else entirely. Sized to the grid the framebuffer manager reads.
+static const int kDepthGrid = 24;
+static float sceneDepthGrid[kDepthGrid * kDepthGrid];
+static uint8_t sceneDepthGridMisses[kDepthGrid * kDepthGrid];
+static bool sceneDepthGridValid = false;
+static int sceneDepthGridMissCount = 0;
 // The projection and viewport z transform of the last perspective draw, so a depth buffer value can
 // be read back into that clip w. z_clip = z * proj[10] + proj[14], w_clip = z * proj[11] + proj[15].
 static float sceneProjZ[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -451,6 +459,17 @@ float SceneDepthW() {
 	return sceneDepthW;
 }
 
+float SceneDepthWAt(float u, float v) {
+	if (!sceneDepthGridValid) {
+		return 0.0f;
+	}
+	int gx = (int)(u * kDepthGrid);
+	int gy = (int)(v * kDepthGrid);
+	gx = std::min(std::max(gx, 0), kDepthGrid - 1);
+	gy = std::min(std::max(gy, 0), kDepthGrid - 1);
+	return sceneDepthGrid[gy * kDepthGrid + gx];
+}
+
 void NoteSceneProjection(const float *proj, float vpScaleZ, float vpOffsetZ) {
 	sceneProjZ[0] = proj[10];
 	sceneProjZ[1] = proj[11];
@@ -516,30 +535,73 @@ void WriteDepthProbe(const std::string &line) {
 	File::WriteStringToFile(true, text, HuntDir() / "depth_probe.txt");
 }
 
-void SetSceneDepth(uint16_t depth, int validTexels) {
-	// The buffer holds the PSP's z: clip z through the viewport's z transform, in 0..65535. Undoing
-	// that and then the projection gives the clip w of the surface there.
-	const float ndcZ = sceneVpScaleZ != 0.0f ? ((float)depth - sceneVpOffsetZ) / sceneVpScaleZ : 0.0f;
+// The buffer holds the PSP's z: clip z through the viewport's z transform, in 0..65535. Undoing that
+// and then the projection gives the clip w of the surface there.
+static float DecodeDepthW(uint16_t depth) {
+	if (sceneVpScaleZ == 0.0f || sceneProjZ[1] == 0.0f) {
+		return 0.0f;
+	}
+	const float ndcZ = ((float)depth - sceneVpOffsetZ) / sceneVpScaleZ;
 	const float denom = ndcZ * sceneProjZ[1] - sceneProjZ[0];
-	float w = 0.0f;
-	if (validTexels > 0 && sceneVpScaleZ != 0.0f && sceneProjZ[1] != 0.0f && fabsf(denom) > 1e-9f) {
-		w = (sceneProjZ[2] * sceneProjZ[1] - sceneProjZ[3] * sceneProjZ[0]) / denom;
-		if (!(w > 0.01f && w < 1e5f)) {
-			w = 0.0f;
+	if (fabsf(denom) < 1e-9f) {
+		return 0.0f;
+	}
+	const float w = (sceneProjZ[2] * sceneProjZ[1] - sceneProjZ[3] * sceneProjZ[0]) / denom;
+	return (w > 0.01f && w < 1e5f) ? w : 0.0f;
+}
+
+void SetSceneDepthGrid(const uint16_t *depths, int validTexels) {
+	// A few frames of smoothing per texel: the offset is applied to a sprite, so a raw sample makes it
+	// jitter sideways. A large jump is a camera cut rather than jitter and snaps instead. A texel that
+	// stays empty (the sky, or a buffer nothing was written to) is let go after a while rather than
+	// keeping a stale depth forever, which matters once characters move off it.
+	for (int i = 0; i < kDepthGrid * kDepthGrid; i++) {
+		const float w = DecodeDepthW(depths[i]);
+		if (w <= 0.0f) {
+			if (sceneDepthGrid[i] > 0.0f && ++sceneDepthGridMisses[i] > 20) {
+				sceneDepthGrid[i] = 0.0f;
+			}
+			continue;
+		}
+		sceneDepthGridMisses[i] = 0;
+		float &slot = sceneDepthGrid[i];
+		const bool cut = slot <= 0.0f || w > slot * 2.0f || w < slot * 0.5f;
+		slot = cut ? w : slot + (w - slot) * 0.2f;
+	}
+
+	// The middle four, and the second nearest of them: one texel of the aim point often holds a speck
+	// of something nearer than what the draw is meant to sit on.
+	const int mid = kDepthGrid / 2;
+	const int centre[4] = { (mid - 1) * kDepthGrid + (mid - 1), (mid - 1) * kDepthGrid + mid, mid * kDepthGrid + (mid - 1), mid * kDepthGrid + mid };
+	float centreW[4];
+	int n = 0;
+	for (int i = 0; i < 4; i++) {
+		const float w = sceneDepthGrid[centre[i]];
+		if (w > 0.0f) {
+			centreW[n++] = w;
 		}
 	}
-	// A few frames of smoothing: one depth unit is metres at a distance, and the offset is applied to
-	// a sprite, so a raw sample makes it jitter sideways. A large jump is a camera cut rather than
-	// jitter and snaps instead. The buffer this game keeps its depth in only holds it some frames, so a
-	// good sample is held for a couple of seconds before giving up, which is what keeps the crosshair
-	// from alternating between following and not.
-	static int misses = 0;
-	if (w > 0.0f) {
-		misses = 0;
-		const bool cut = sceneDepthW <= 0.0f || w > sceneDepthW * 2.0f || w < sceneDepthW * 0.5f;
-		sceneDepthW = cut ? w : sceneDepthW + (w - sceneDepthW) * 0.2f;
-	} else if (++misses > 120) {
+
+	if (validTexels > 0) {
+		sceneDepthGridValid = true;
+		sceneDepthGridMissCount = 0;
+	} else if (++sceneDepthGridMissCount > 120) {
+		// Long enough that a buffer only readable every so often still counts as readable.
+		sceneDepthGridValid = false;
+		sceneDepthGridMissCount = 0;
+	}
+
+	if (!sceneDepthGridValid) {
 		sceneDepthW = 0.0f;
+		return;
+	}
+	// The middle of the picture, for a draw whose scissor covers the whole screen: nothing says where
+	// that one is, so it gets the same reading a crosshair would.
+	sceneDepthW = 0.0f;
+	if (n > 0) {
+		const int at = std::min(1, n - 1);
+		std::nth_element(centreW, centreW + at, centreW + n);
+		sceneDepthW = centreW[at];
 	}
 }
 

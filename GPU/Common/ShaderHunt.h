@@ -64,13 +64,17 @@ bool WantsSceneDepth();
 // The clip w of the surface in the middle of the picture, from the last depth sample: 0 without a
 // usable one, in which case a following draw keeps the fixed far-plane offset.
 float SceneDepthW();
+// The clip w of the surface at (u, v), both 0..1 across the picture, from the last depth sample. This
+// is what lets a nametag above a character's head follow that character: the depth it takes is the one
+// under the tag, not the one in the middle of the screen. 0 where the sample had nothing.
+float SceneDepthWAt(float u, float v);
 // The projection and viewport z transform of the last perspective draw, which is what turns a depth
 // buffer value back into the clip w the offset is computed from.
 void NoteSceneProjection(const float *proj, float vpScaleZ, float vpOffsetZ);
-// One depth sample from the middle of the picture. Zero depth (the far plane) and a readback that
-// brought nothing are different things and the draw behaves the same for both, so the caller reports
-// what it saw.
-void SetSceneDepth(uint16_t depth, int validTexels);
+// One depth sample of the whole picture, as a square grid of 24x24 depth buffer values. Zero depth (the
+// far plane) and a readback that brought nothing are different things and the draw behaves the same
+// for both, so the caller reports what it saw.
+void SetSceneDepthGrid(const uint16_t *depths, int validTexels);
 // Appends a line to <game hunt>/depth_probe.txt, throttled and capped: a sample that decodes to
 // nothing and one that says "far" look identical from the picture.
 void WriteDepthProbe(const std::string &line);
