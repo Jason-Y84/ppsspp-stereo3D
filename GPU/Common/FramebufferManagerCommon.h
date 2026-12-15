@@ -600,6 +600,10 @@ public:
 	// For the debugger.
 	inline int PeekBindSeqCount() const { return fbBindSeqCount_; }
 
+	// One depth value from the middle of the picture, for the draws that follow the scene's depth.
+	// Sampled at the end of the host frame, when the depth of the frame is final.
+	void SampleSceneDepth();
+
 protected:
 	// With shadow, writes there instead of to PSP memory, at the same offsets from the buffer's address.
 	virtual void ReadbackFramebuffer(VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, Draw::ReadbackMode mode, u8 *shadow = nullptr);
@@ -609,8 +613,6 @@ protected:
 	}
 	// Used for when a shader is required, such as GLES.
 	virtual bool ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x, int y, int w, int h, uint16_t *pixels, int pixelsStride, int destW, int destH, Draw::ReadbackMode mode);
-	// One depth value from the middle of the picture, for the draws that follow the scene's depth.
-	void SampleSceneDepth();
 	virtual bool ReadbackStencilbuffer(Draw::Framebuffer *fbo, int x, int y, int w, int h, uint8_t *pixels, int pixelsStride, Draw::ReadbackMode mode);
 	void SetViewport2D(int x, int y, int w, int h);
 	Draw::Texture *MakePixelTexture(const u8 *srcPixels, GEBufferFormat srcPixelFormat, int srcStride, int width, int height, bool fresh = false);
