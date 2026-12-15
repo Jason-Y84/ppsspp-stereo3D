@@ -758,6 +758,12 @@ void GPUCommonHW::CheckDepthUsage(VirtualFramebuffer *vfb) {
 
 		if (isWritingDepth || isReadingDepth) {
 			ShaderHunt::NoteDepthDraw(isWritingDepth, isClearingDepth);
+			// The depth the last frame left is still in the buffer here, and this is the last moment it is:
+			// the clear that follows wipes it. Sampling on the clear is what gives a game that never
+			// switches framebuffers a depth to read, since the switch alone is not enough for those.
+			if (isClearingDepth && vfb && ShaderHunt::WantsSceneDepth() && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+				framebufferManager_->SampleSceneDepthOf(vfb);
+			}
 			gstate_c.usingDepth = true;
 			gstate_c.clearingDepth = isClearingDepth;
 			auto markDepthUsed = [&]() {
