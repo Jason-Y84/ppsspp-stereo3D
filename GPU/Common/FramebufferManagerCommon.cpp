@@ -118,102 +118,78 @@ void FramebufferManagerCommon::CheckPostShaders(const DisplayLayoutConfig &confi
 }
 
 void FramebufferManagerCommon::SampleSceneDepth() {
-	VirtualFramebuffer *vfb = GetVFBAt(displayFramebufPtr_);
-	if (!vfb || !vfb->fbo || vfb->renderWidth <= 0 || vfb->renderHeight <= 0) {
+	// Not the display framebuffer's depth: this game draws its 3D to an offscreen buffer and copies a 2D
+	// result to the display one, whose depth is never written. Take the buffer that last had depth
+	// written to it, preferring the size of the display buffer so an offscreen pass of another size (a
+	// shadow map, say) doesn't win.
+	VirtualFramebuffer *display = GetVFBAt(displayFramebufPtr_);
+	const int64_t wantArea = display ? (int64_t)display->renderWidth * display->renderHeight : 0;
+	VirtualFramebuffer *vfb = nullptr;
+	for (VirtualFramebuffer *v : vfbs_) {
+		if (!v->fbo || v->renderWidth <= 0 || v->renderHeight <= 0 || v->last_frame_depth_updated < 0) {
+			continue;
+		}
+		if (!vfb) {
+			vfb = v;
+			continue;
+		}
+		if (v->last_frame_depth_updated != vfb->last_frame_depth_updated) {
+			if (v->last_frame_depth_updated > vfb->last_frame_depth_updated) {
+				vfb = v;
+			}
+			continue;
+		}
+		const int64_t area = (int64_t)v->renderWidth * v->renderHeight;
+		const int64_t bestArea = (int64_t)vfb->renderWidth * vfb->renderHeight;
+		const int64_t diff = area > wantArea ? area - wantArea : wantArea - area;
+		const int64_t bestDiff = bestArea > wantArea ? bestArea - wantArea : wantArea - bestArea;
+		if (diff < bestDiff) {
+			vfb = v;
+		}
+	}
+	if (!vfb) {
 		ShaderHunt::SetSceneDepth(0, 0);
-		ShaderHunt::WriteDepthProbe(StringFromFormat("fb %08X: no framebuffer (current %08X)", displayFramebufPtr_, currentRenderVfb_ ? currentRenderVfb_->fb_address : 0));
+		ShaderHunt::WriteDepthProbe("no framebuffer has had depth written yet");
 		return;
 	}
 
 	// The middle of the picture, where a crosshair sits. One pixel is not enough: an aim point often
 	// falls on the gap between two objects, so a window is read and its nearest values are what the
 	// depth is taken from. Same idea as the 3D injection tools.
-	auto readWindow = [this](VirtualFramebuffer *v, uint16_t *pick, int *count, uint16_t *lo, uint16_t *hi, int *wx, int *wy) {
-		const int w = std::min(9, (int)v->renderWidth);
-		const int h = std::min(9, (int)v->renderHeight);
-		const int x = v->renderWidth / 2 - w / 2;
-		const int y = v->renderHeight / 2 - h / 2;
-		*wx = x;
-		*wy = y;
-		uint16_t depths[9 * 9] = {};
-		if (!ReadbackDepthbuffer(v->fbo, x, y, w, h, depths, w, w, h, Draw::ReadbackMode::BLOCK)) {
-			return false;
-		}
-		uint16_t usable[9 * 9];
-		int n = 0;
-		uint16_t l = 0xFFFF, h2 = 0;
-		for (int i = 0; i < w * h; i++) {
-			if (depths[i] > 0) {
-				usable[n++] = depths[i];
-				l = std::min(l, depths[i]);
-				h2 = std::max(h2, depths[i]);
-			}
-		}
-		*count = n;
-		*lo = l;
-		*hi = h2;
-		if (n > 0) {
-			// Nearest, but one past the very nearest: a speck of geometry (or the reticle itself, if
-			// the game has it write depth) must not pull the whole draw to its depth.
-			const int at = std::min(2, n - 1);
-			std::nth_element(usable, usable + at, usable + n);
-			*pick = usable[at];
-		}
-		return true;
-	};
-
-	uint16_t pick = 0;
-	int count = 0;
-	uint16_t lo = 0, hi = 0;
-	int wx = 0, wy = 0;
-	if (!readWindow(vfb, &pick, &count, &lo, &hi, &wx, &wy)) {
+	const int w = std::min(9, (int)vfb->renderWidth);
+	const int h = std::min(9, (int)vfb->renderHeight);
+	const int x = vfb->renderWidth / 2 - w / 2;
+	const int y = vfb->renderHeight / 2 - h / 2;
+	uint16_t depths[9 * 9] = {};
+	// Delayed: a blocking readback here submits the frame and leaves the screen black, and it stalls.
+	// The value is a frame or two old, which the draw already tolerates.
+	if (!ReadbackDepthbuffer(vfb->fbo, x, y, w, h, depths, w, w, h, Draw::ReadbackMode::OLD_DATA_OK)) {
 		ShaderHunt::SetSceneDepth(0, 0);
-		ShaderHunt::WriteDepthProbe(StringFromFormat("fb %08X %dx%d: depth copy failed", vfb->fb_address, vfb->renderWidth, vfb->renderHeight));
+		ShaderHunt::WriteDepthProbe(StringFromFormat("fb %08X %dx%d: no finished copy yet", vfb->fb_address, vfb->renderWidth, vfb->renderHeight));
 		return;
 	}
-
-	// A display framebuffer that only receives the final 2D copy has no depth of its own, and the
-	// scene's is in the one the 3D was drawn into, which is the one still bound when the frame ends.
-	if (count == 0 && currentRenderVfb_ && currentRenderVfb_ != vfb && currentRenderVfb_->fbo &&
-		currentRenderVfb_->renderWidth > 0 && currentRenderVfb_->renderHeight > 0) {
-		VirtualFramebuffer *scene = currentRenderVfb_;
-		uint16_t scenePick = 0;
-		int sceneCount = 0;
-		uint16_t sy0 = 0, sy1 = 0;
-		int sx = 0, sy = 0;
-		if (readWindow(scene, &scenePick, &sceneCount, &sy0, &sy1, &sx, &sy) && sceneCount > 0) {
-			ShaderHunt::SetSceneDepth(scenePick, sceneCount);
-			ShaderHunt::WriteDepthProbe(StringFromFormat("fb %08X has no depth; scene fb %08X %dx%d -> %d (%d..%d) w %.2f", vfb->fb_address, scene->fb_address, scene->renderWidth, scene->renderHeight, scenePick, sy0, sy1, ShaderHunt::SceneDepthW()));
-			return;
+	uint16_t usable[9 * 9];
+	int count = 0;
+	uint16_t lo = 0xFFFF, hi = 0;
+	for (int i = 0; i < w * h; i++) {
+		// 0 is what a buffer never written comes back as.
+		if (depths[i] > 0) {
+			usable[count++] = depths[i];
+			lo = std::min(lo, depths[i]);
+			hi = std::max(hi, depths[i]);
 		}
 	}
-
 	if (count == 0) {
 		ShaderHunt::SetSceneDepth(0, 0);
-		// Is there depth anywhere in this buffer? The wide read also goes through the depth-download
-		// shader, so it says whether that path works at all.
-		uint16_t scan[32 * 18] = {};
-		std::string extra;
-		if (ReadbackDepthbuffer(vfb->fbo, 0, 0, vfb->renderWidth, vfb->renderHeight, scan, 32, 32, 18, Draw::ReadbackMode::BLOCK)) {
-			int nz = 0;
-			uint16_t slo = 0xFFFF, shi = 0;
-			for (int i = 0; i < 32 * 18; i++) {
-				if (scan[i] > 0) {
-					nz++;
-					slo = std::min(slo, scan[i]);
-					shi = std::max(shi, scan[i]);
-				}
-			}
-			extra = StringFromFormat(", scan %d/%d nonzero (%d..%d)", nz, 32 * 18, nz ? slo : 0, shi);
-		} else {
-			extra = ", scan failed";
-		}
-		ShaderHunt::WriteDepthProbe(StringFromFormat("fb %08X %dx%d window all 0 at %d,%d (current %08X)%s", vfb->fb_address, vfb->renderWidth, vfb->renderHeight, wx, wy, currentRenderVfb_ ? currentRenderVfb_->fb_address : 0, extra.c_str()));
+		ShaderHunt::WriteDepthProbe(StringFromFormat("fb %08X %dx%d window all 0 at %d,%d (updated flip %d)", vfb->fb_address, vfb->renderWidth, vfb->renderHeight, x, y, vfb->last_frame_depth_updated));
 		return;
 	}
-
-	ShaderHunt::SetSceneDepth(pick, count);
-	ShaderHunt::WriteDepthProbe(StringFromFormat("fb %08X %dx%d win %d/%d -> %d (%d..%d) w %.2f", vfb->fb_address, vfb->renderWidth, vfb->renderHeight, count, 81, pick, lo, hi, ShaderHunt::SceneDepthW()));
+	// Nearest, but one past the very nearest: a speck of geometry (or the reticle itself, if the game
+	// has it write depth) must not pull the whole draw to its depth.
+	const int at = std::min(2, count - 1);
+	std::nth_element(usable, usable + at, usable + count);
+	ShaderHunt::SetSceneDepth(usable[at], count);
+	ShaderHunt::WriteDepthProbe(StringFromFormat("fb %08X %dx%d win %d/%d -> %d (%d..%d) w %.2f", vfb->fb_address, vfb->renderWidth, vfb->renderHeight, count, w * h, usable[at], lo, hi, ShaderHunt::SceneDepthW()));
 }
 
 void FramebufferManagerCommon::BeginFrame(const DisplayLayoutConfig &config) {
