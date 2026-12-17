@@ -7,6 +7,9 @@ and fragment generators, and the stereo copy in `PresentationCommon`. iOS builds
 iOS build today is a plain mono PPSSPP - the hunt keys toggle their rule files but change nothing on
 screen.
 
+The target is an iPhone. The store build already proves the emulator runs there, so nothing below is
+about getting PPSSPP itself to work; a build that boots into a game is a precondition, not a test.
+
 This is the plan for bringing the same picture to Metal. Nothing here changes the Vulkan path, so
 macOS keeps working stereo as long as it renders with Vulkan (MoltenVK); the two backends share only
 `GPU/Common`, and every change there has to keep the mono path intact.
@@ -26,18 +29,16 @@ Both need a Mac, and both decide the shape of a later milestone:
    (`thin3d_metal.mm:1143-1228`, `MTLBlitOptionDepthFromDepthStencil`). If the scaled path fails, read
    the full size and downsample on the CPU.
 
-## M0 - Baseline on a Mac
+## M0 - A phone build that boots
 
-Build the iOS app and confirm the parts that already work.
-
-- `./b-ios-simulator.sh` for the simulator (`CONFIGURATION=Release` for speed), `./b-ios.sh` for a
-  device package. The device script wants `ldid`, `dpkg` and `sudo`; trim those steps if the package
-  is not needed yet.
-- Run one game, confirm Metal is the backend and that the hunt overlay keys still reach
-  `ShaderHunt::Key()`.
+- `./b-ios.sh` builds the device package, `./b-ios-simulator.sh` the simulator one
+  (`CONFIGURATION=Release` for speed). The device script wants `ldid`, `dpkg` and `sudo`; trim those
+  steps if unsigned output is all that is needed.
+- Install it on the iPhone and get into a game. Only this fork's own build is in question here.
 - Answer the two questions above.
 
-Done when: a game runs on iOS, and both open questions are answered in writing in this file.
+Done when: the fork's build boots into a game on an iPhone, and both open questions are answered in
+writing in this file.
 
 ## M1 - Feature flag and uniforms
 
@@ -65,8 +66,7 @@ reaching the shader. The picture is still mono at this point.
 - `BindFramebufferAsRenderTarget` (`:1240-1264`) and `BindFramebufferSamplesAsTexture` (`:1281-1287`)
   need the same treatment.
 
-Done when: a game renders correctly with the flag off (no regression), and with the flag on but the
-render pass still writing layer 0 only.
+Done when: a game boots with the flag off, and with the flag on renders from layer 0 only.
 
 ## M3 - Render pass layers
 
@@ -87,8 +87,8 @@ Done when: with the flag on, one draw writes both layers and both are readable b
   `CalculateStereoUIViews`, `stereoPipeline_`, and `BindSource` with `ALL_LAYERS`
   (`GPU/Common/PresentationCommon.cpp:359-364`, `:247-267`, `:788-815`).
 
-Done when: the picture is two half-width views with correct parallax, HUD and text stay at screen
-depth, and the mono path is unchanged with the setting off.
+Done when: the picture is two half-width views with correct parallax, and HUD and text stay at screen
+depth.
 
 ## M5 - Hunt rules on iOS
 
@@ -104,14 +104,13 @@ The depth key depends on M0 question 2.
 
 - Implement whichever readback path M0 question 2 pointed at, then check `SampleSceneDepth` gets a
   non-zero `valid` count on a real scene.
-- Measure the two-pass cost. A PSP-resolution scene on an M-series iPad has room, an A-series iPhone
-  is the case to watch.
+- Measure the two-pass cost. A PSP-resolution scene leaves room on any recent iPhone; this milestone
+  is what says whether it is enough.
 - Bump `METAL_CACHE_VERSION` in `GPU/Metal/GPU_Metal.mm`. Enabling the flag adds `VS_BIT_SIMPLE_STEREO`
   to the vertex shader key, and the on-disk cache stores raw key bits with nothing to tell the
   layouts apart.
 
-Done when: a game with an icon following the scene depth runs at a playable frame rate on both an
-iPhone and an iPad, and mono play is unaffected.
+Done when: a game with an icon following the scene depth runs at a playable frame rate on the iPhone.
 
 ## Risks
 
