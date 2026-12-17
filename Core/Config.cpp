@@ -1014,7 +1014,7 @@ static constexpr ConfigSetting graphicsSettings[] = {
 	ConfigSetting("StereoSwapEyes", SETTING(g_Config, bStereoSwapEyes), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Stereo swap eyes"),
 	ConfigSetting("StereoFullWidth", SETTING(g_Config, bStereoFullWidth), false, CfgFlag::PER_GAME)
-	.Label(I18NCat::GRAPHICS, "Stereo full-width output"),
+		.Label(I18NCat::GRAPHICS, "Stereo full-width output"),
 	ConfigSetting("StereoToMonoShader", SETTING(g_Config, sStereoToMonoShader), "SideBySide", CfgFlag::PER_GAME),
 	ConfigSetting("StereoUI", SETTING(g_Config, bStereoUI), false, CfgFlag::DEFAULT)
 		.Label(I18NCat::GRAPHICS, "Stereo UI (one copy per eye)"),

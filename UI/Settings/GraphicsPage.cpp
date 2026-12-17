@@ -223,18 +223,6 @@ void BuildGraphicsSettings(SettingsPage *page) {
 		return !g_Config.bSoftwareRendering && !g_Config.bSkipBufferEffects;
 	});
 
-	// Stereo needs multiview, which only the Vulkan backend has at the moment.
-	if (draw->GetDeviceCaps().multiViewSupported) {
-		page->Header({ I18NCat::GRAPHICS, "Stereoscopic 3D" });
-		page->Setting(&g_Config.bStereoRendering);
-		page->Setting(&g_Config.fStereoSeparation).Enabled(&g_Config.bStereoRendering);
-		page->Setting(&g_Config.fStereoConvergence).Enabled(&g_Config.bStereoRendering);
-		page->Setting(&g_Config.bStereoSwapEyes).Enabled(&g_Config.bStereoRendering);
-		page->Setting(&g_Config.bStereoFullWidth).Enabled(&g_Config.bStereoRendering);
-		// Global, and left enabled so it can be turned on before stereo is, in the main menu.
-		page->Setting(&g_Config.bStereoUI);
-	}
-
 	if (deviceType != DEVICE_TYPE_VR) {
 		page->Setting(&g_Config.bSoftwareRendering).EnabledFunc([] {
 			return !PSP_IsInited();
@@ -276,6 +264,19 @@ void BuildGraphicsSettings(SettingsPage *page) {
 #endif
 
 	page->Setting(&g_Config.bReplaceTextures);
+
+	// Its own section at the end of the rendering group, so the settings above stay where they were.
+	// Multiview is what the offset needs, and only the Vulkan backend has it at the moment.
+	if (draw->GetDeviceCaps().multiViewSupported) {
+		page->Header({ I18NCat::GRAPHICS, "Stereoscopic 3D" });
+		page->Setting(&g_Config.bStereoRendering);
+		page->Setting(&g_Config.fStereoSeparation).Enabled(&g_Config.bStereoRendering);
+		page->Setting(&g_Config.fStereoConvergence).Enabled(&g_Config.bStereoRendering);
+		page->Setting(&g_Config.bStereoSwapEyes).Enabled(&g_Config.bStereoRendering);
+		page->Setting(&g_Config.bStereoFullWidth).Enabled(&g_Config.bStereoRendering);
+		// Global, and left enabled so it can be turned on before stereo is, in the main menu.
+		page->Setting(&g_Config.bStereoUI);
+	}
 
 	DisplayLayoutConfig &config = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
 
