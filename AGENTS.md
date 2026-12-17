@@ -176,6 +176,43 @@ before, so treat a missing Win32 binary as a failed deploy:
   made on a branch that hasn't been merged yet. Only once you've ruled out both is it a savestate
   compatibility bug.
 
+### Building and deploying an Android build (this fork)
+
+The toolchain is not on `PATH`; it lives under `D:\android-tools`. Set all four variables for every
+build, or Gradle picks up no SDK and downloads a second copy into `%USERPROFILE%\.gradle`:
+
+```powershell
+$env:JAVA_HOME="D:\android-tools\jdk"
+$env:GRADLE_USER_HOME="D:\android-tools\gradle-home"
+$env:ANDROID_HOME="D:\android-tools\sdk"
+$env:ANDROID_SDK_ROOT="D:\android-tools\sdk"
+& "D:\android-tools\gradle-9.9.2\bin\gradle.bat" -p android ":android:assembleNormalDebug" `
+  "-PANDROID_VERSION_CODE=100000100" "-PANDROID_VERSION_NAME=1.0.0-stereo3d" "--console=plain"
+```
+
+- The root `local.properties` points at `D:/android-tools/sdk`. The NDK is `29.0.14206865`, which is
+  what `ndkVersion` in `android/build.gradle.kts` expects; the platforms dir has only `android-37.0`,
+  and `compileSdk = 37` needs it.
+- **The `-P` pair is not optional here.** `versionCode`/`versionName` come from `git describe --tags
+  --match "v*"`, and this fork has no `v*` tag, so the fallback is `v0.0.0` / `0`, which Gradle rejects
+  with `android.defaultConfig.versionCode is set to 0`. `build.gradle.kts` has an escape hatch for
+  exactly this (`ANDROID_VERSION_CODE` / `ANDROID_VERSION_NAME`, around line 135). Raise the code above
+  the installed one: a device refuses a downgrade with `INSTALL_FAILED_VERSION_DOWNGRADE`.
+- **Quote every `-P` argument in PowerShell 5.** Unquoted, `-PANDROID_VERSION_NAME=1.0.0-stereo3d` is
+  split at the dots and Gradle reports `Task '.0.0-stereo3d' not found`, which looks like a missing
+  task rather than an argument problem.
+- The APK lands in `android\build\outputs\apk\normal\debug\android-normal-debug.apk`: three ABIs
+  (`armeabi-v7a`, `arm64-v8a`, `x86_64`), signed with `android/debug.keystore`. Copy it over
+  `releases/android/ppsspp-stereo3d-debug-universal.apk`.
+- Only debug is usable from this machine: `RELEASE_STORE_FILE` is unset, so release builds come out
+  unsigned and Gradle says so at configure time.
+- The NDK compiles all three ABIs, so run it in the background rather than waiting on a foreground
+  command. `android/build` is a real Gradle build dir (not the CMake `build/`), and `.cxx` holds the
+  per-ABI CMake state, so an incremental rebuild only recompiles what changed.
+- `defaultConfig` rewrites `android/versioncode.txt` and `android/versionname.txt` as part of the
+  build. They should come back with the same contents; if they show up in `git status`, the values
+  changed and need restoring before the commit.
+
 UWP, the legacy Android NDK build and the libretro core have their own build systems.
 
 ## Testing

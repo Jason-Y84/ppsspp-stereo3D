@@ -1,0 +1,125 @@
+# iOS stereo (Metal) milestone plan
+
+The side-by-side stereo this fork adds exists only on the Vulkan backend. `GPU_USE_SINGLE_PASS_STEREO`
+is set in `GPU/Vulkan/GPU_Vulkan.cpp` and drives two-layer framebuffers, `gl_ViewIndex` in the vertex
+and fragment generators, and the stereo copy in `PresentationCommon`. iOS builds use Metal only, and
+[docs/metal-backend.md](metal-backend.md) records that stereo was deliberately left out of it, so an
+iOS build today is a plain mono PPSSPP - the hunt keys toggle their rule files but change nothing on
+screen.
+
+This is the plan for bringing the same picture to Metal. Nothing here changes the Vulkan path, so
+macOS keeps working stereo as long as it renders with Vulkan (MoltenVK); the two backends share only
+`GPU/Common`, and every change there has to keep the mono path intact.
+
+## Settle these before writing code
+
+Both need a Mac, and both decide the shape of a later milestone:
+
+1. **Does SPIRV-Cross turn `gl_ViewIndex` into MSL?** Metal generates Vulkan GLSL and translates it
+   (`Common/GPU/Metal/thin3d_metal.mm:456`, `GPU/Metal/ShaderManagerMetal.mm:31-40`), so the stereo
+   code in `VertexShaderGenerator.cpp:566` and `:1020` is already generated for it. If the translation
+   emits `[[amplification_id]]`, the generators need no change at all. If it does not, the fallback is a
+   `u_stereoEye` uniform that the second pass sets to 1.
+2. **Does the scaled depth readback work on Metal?** `ShaderHunt::SampleSceneDepth()` asks for a 24x24
+   grid, which goes through `FramebufferManagerCommon::ReadbackDepthbuffer`, and Metal's
+   `BlitFramebuffer` refuses to scale (`thin3d_metal.mm:1138-1141`). Unscaled depth readback does work
+   (`thin3d_metal.mm:1143-1228`, `MTLBlitOptionDepthFromDepthStencil`). If the scaled path fails, read
+   the full size and downsample on the CPU.
+
+## M0 - Baseline on a Mac
+
+Build the iOS app and confirm the parts that already work.
+
+- `./b-ios-simulator.sh` for the simulator (`CONFIGURATION=Release` for speed), `./b-ios.sh` for a
+  device package. The device script wants `ldid`, `dpkg` and `sudo`; trim those steps if the package
+  is not needed yet.
+- Run one game, confirm Metal is the backend and that the hunt overlay keys still reach
+  `ShaderHunt::Key()`.
+- Answer the two questions above.
+
+Done when: a game runs on iOS, and both open questions are answered in writing in this file.
+
+## M1 - Feature flag and uniforms
+
+- `GPU/Metal/GPU_Metal.mm`: set `GPU_USE_SINGLE_PASS_STEREO | GPU_USE_SIMPLE_STEREO_PERSPECTIVE` when
+  the stereo setting is on. The flag name says "single pass"; a two-pass implementation reuses it
+  anyway because `GetFramebufferLayers()`, `ShaderId.cpp:98` and `PresentationCommon` all key off it.
+  Comment the mismatch.
+- `GPU/Metal/ShaderManagerMetal.h:113-114`: add `UB_VS_VR ub_vr_{}` directly after `ub_base_`, with
+  the same `static_assert(offsetof(...) == sizeof(UB_VS_FS_Base))` that `ShaderManagerVulkan.cpp:181-182`
+  uses, and grow the buffer by `sizeof(UB_VS_VR)` under the flag.
+- Call `StereoUpdateUniforms` (`GPU/Common/ShaderUniforms.cpp:282`) from Metal's uniform update, with
+  the same arguments the Vulkan backend passes.
+
+Done when: with the flag on, the readout still renders correctly and a log line shows the separation
+reaching the shader. The picture is still mono at this point.
+
+## M2 - Two-layer framebuffers
+
+- `Common/GPU/Metal/thin3d_metal.mm:1024-1071`: drop `_dbg_assert_(desc.numLayers == 1)`, create
+  `MTLTextureType2DArray` colour and depth textures for `numLayers == 2` (MSAA array likewise).
+- `MetalFramebuffer` (`:363-413`): replace the hardcoded `layers_ = 1`, and add `allLayersView` plus
+  `layerViews[2]`, mirroring Vulkan's `texAllLayersView` / `texLayerViews`.
+- `BindFramebufferAsTexture` (`:1266-1279`) ignores its layer argument today; make `Draw::ALL_LAYERS`
+  bind the array view and 0/1 bind the slice.
+- `BindFramebufferAsRenderTarget` (`:1240-1264`) and `BindFramebufferSamplesAsTexture` (`:1281-1287`)
+  need the same treatment.
+
+Done when: a game renders correctly with the flag off (no regression), and with the flag on but the
+render pass still writing layer 0 only.
+
+## M3 - Render pass layers
+
+- `Common/GPU/Metal/MetalRenderManager.h:99-114`: `MetalRenderPassDesc` gains the layer count.
+- `ReplayPass` (`MetalRenderManager.mm:1214-1290`): attachments use the slice views and
+  `renderTargetArrayLength = 2` (single pass) or the amplification count (two eyes in one encode).
+- `BindRenderPass` / `StartRenderPass` (`:559-582`, `:613-641`) record it, and `MergeSteps`
+  (`:1162-1212`) must include the layer in its merge key, or the two eyes' passes get merged.
+
+Done when: with the flag on, one draw writes both layers and both are readable back.
+
+## M4 - The stereo picture
+
+- If M0 question 1 says yes, this milestone is only the render pass work from M3.
+- If it says no, generate `u_stereoEye` in the vertex and fragment generators behind a Metal-language
+  condition and encode each eye with the sign flipped.
+- `PresentationCommon` is shared and should produce the SBS copy unchanged: `WantStereoPresentation`,
+  `CalculateStereoUIViews`, `stereoPipeline_`, and `BindSource` with `ALL_LAYERS`
+  (`GPU/Common/PresentationCommon.cpp:359-364`, `:247-267`, `:788-815`).
+
+Done when: the picture is two half-width views with correct parallax, HUD and text stay at screen
+depth, and the mono path is unchanged with the setting off.
+
+## M5 - Hunt rules on iOS
+
+- The rule files live under `memstick/PSP/hunt/<GAMEID>/` and are backend-independent; this milestone
+  is about checking that the keys produce the same effect they do on Windows.
+- `6` / `8` on a selected shader (whole PS or VS), the walk inside `9`, and `5` for one draw following
+  the scene depth.
+
+Done when: a rule recorded on iOS reproduces on Windows and the other way round, for the same game.
+The depth key depends on M0 question 2.
+
+## M6 - Depth and performance
+
+- Implement whichever readback path M0 question 2 pointed at, then check `SampleSceneDepth` gets a
+  non-zero `valid` count on a real scene.
+- Measure the two-pass cost. A PSP-resolution scene on an M-series iPad has room, an A-series iPhone
+  is the case to watch.
+- Bump `METAL_CACHE_VERSION` in `GPU/Metal/GPU_Metal.mm`. Enabling the flag adds `VS_BIT_SIMPLE_STEREO`
+  to the vertex shader key, and the on-disk cache stores raw key bits with nothing to tell the
+  layouts apart.
+
+Done when: a game with an icon following the scene depth runs at a playable frame rate on both an
+iPhone and an iPad, and mono play is unaffected.
+
+## Risks
+
+- **Pass merging.** The Metal render manager merges passes aggressively; two eyes on two layers must
+  not merge into one encode unless the layer count is part of the key.
+- **Shader cache.** See M6. Skipping the bump gives shaders precompiled for keys that now mean
+  something else.
+- **MSAA and depth memoryless.** The depth texture is memoryless in the mono path; a two-layer depth
+  texture may not be, and the extra memory is the thing to watch on older devices.
+- **Shared code.** Every change under `GPU/Common` is compiled for Vulkan, D3D11, GLES and Metal. Keep
+  the stereo branches behind the flag so a mono build never sees them.
