@@ -515,7 +515,18 @@ bool PresentationCommon::BuildPostShader(const DisplayLayoutConfig &config, cons
 			const OutputParams output = GetOutput();
 			FRect rc;
 			FRect frame = GetScreenFrame(config.bIgnoreScreenInsets, output);
-			CalculateDisplayOutputRect(config, &rc, 480.0f, 272.0f, frame, config.iInternalScreenRotation, output.orientation);
+			if (WantStereoPresentation() && GetStereoOutputLayout() != StereoOutputLayout::None) {
+				// In stereo the chain runs once per eye and each eye's picture fills half of the frame
+				// (the layouts are always full width, see RunPostshaderPasses), so this is the size of
+				// that half rather than of the whole 480x272 picture.
+				if (GetStereoOutputLayout() == StereoOutputLayout::TopAndBottom) {
+					rc = { frame.x, frame.y, frame.w, frame.h * 0.5f };
+				} else {
+					rc = { frame.x, frame.y, frame.w * 0.5f, frame.h };
+				}
+			} else {
+				CalculateDisplayOutputRect(config, &rc, 480.0f, 272.0f, frame, config.iInternalScreenRotation, output.orientation);
+			}
 			nextWidth = (int)rc.w;
 			nextHeight = (int)rc.h;
 		}
@@ -552,6 +563,38 @@ bool PresentationCommon::AllocateFramebuffer(int w, int h) {
 
 	postShaderFBOUsage_.push_back({ fbo, w, h });
 	postShaderFramebuffers_.push_back(fbo);
+	return true;
+}
+
+bool PresentationCommon::AllocateEyeFramebuffers(int w, int h) {
+	if (w < 1 || h < 1) {
+		return false;
+	}
+	if (postEyeFramebuffers_[0] && postEyeWidth_ == w && postEyeHeight_ == h) {
+		return true;
+	}
+
+	for (int i = 0; i < 2; ++i) {
+		if (postEyeFramebuffers_[i]) {
+			postEyeFramebuffers_[i]->Release();
+			postEyeFramebuffers_[i] = nullptr;
+		}
+	}
+	postEyeWidth_ = w;
+	postEyeHeight_ = h;
+
+	for (int i = 0; i < 2; ++i) {
+		postEyeFramebuffers_[i] = draw_->CreateFramebuffer({ w, h, 1, 1, 0, false, "presentation_eye" });
+		if (!postEyeFramebuffers_[i]) {
+			for (int j = 0; j < 2; ++j) {
+				if (postEyeFramebuffers_[j]) {
+					postEyeFramebuffers_[j]->Release();
+					postEyeFramebuffers_[j] = nullptr;
+				}
+			}
+			return false;
+		}
+	}
 	return true;
 }
 
@@ -723,6 +766,11 @@ void PresentationCommon::DestroyPostShader() {
 	DoReleaseVector(previousFramebuffers_);
 	postShaderInfo_.clear();
 	postShaderFBOUsage_.clear();
+	for (int i = 0; i < 2; ++i) {
+		DoRelease(postEyeFramebuffers_[i]);
+	}
+	postEyeWidth_ = 0;
+	postEyeHeight_ = 0;
 }
 
 void PresentationCommon::DestroyStereoShader() {
@@ -828,6 +876,7 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 
 	postShaderOutput_ = nullptr;
+	stereoPostShader_ = false;
 	outputFlags_ = flags;
 
 	// TODO: If shader objects have been created by now, we might have received errors.
@@ -851,8 +900,6 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	// Post shaders output one layer, which would show the left eye's view to both.
 	const bool vrStereo = UseVRStereoSource();
 
-	const bool usePostShader = usePostShader_ && !useStereo && !vrStereo && !(flags & (OutputFlags::RB_SWIZZLE | OutputFlags::NO_POST_SHADER));
-	const bool isFinalAtOutputResolution = usePostShader && postShaderFramebuffers_.size() < postShaderPipelines_.size();
 	int lastWidth = srcWidth_;
 	int lastHeight = srcHeight_;
 
@@ -905,6 +952,33 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	if (!srcTexture_ && !srcFramebuffer_) {
 		// Presenting blank, no need to run post shaders. But we did compute the output rect.
 		return;
+	}
+
+	// Run the chain once per eye when the stereo shader only moves each eye into its half of the frame
+	// (SideBySide, TopAndBottom): in one pass the upscaling filters would sample across the seam between
+	// the eyes, and run per eye the last pass can write each eye at the size it has on screen. The
+	// combining shaders (anaglyph) mix the two eyes inside one fragment, and frame blending would need a
+	// history per eye, so those still bypass the chain.
+	stereoPostShader_ = useStereo && GetStereoOutputLayout() != StereoOutputLayout::None && usePostShader_ &&
+		previousFramebuffers_.empty() && !UseCardboard(config) &&
+		!(flags & (OutputFlags::RB_SWIZZLE | OutputFlags::NO_POST_SHADER));
+	FRect eyeRects[2];
+	if (stereoPostShader_) {
+		// Each eye gets its half of the frame, at that half's size.
+		const bool topAndBottom = GetStereoOutputLayout() == StereoOutputLayout::TopAndBottom;
+		const float halfW = topAndBottom ? rc_.w : rc_.w * 0.5f;
+		const float halfH = topAndBottom ? rc_.h * 0.5f : rc_.h;
+		eyeRects[0] = { rc_.x, rc_.y, halfW, halfH };
+		eyeRects[1] = { topAndBottom ? rc_.x : rc_.x + halfW, topAndBottom ? rc_.y + halfH : rc_.y, halfW, halfH };
+		stereoPostShader_ = AllocateEyeFramebuffers((int)halfW, (int)halfH);
+	}
+	const bool usePostShader = stereoPostShader_ || (usePostShader_ && !useStereo && !vrStereo && !(flags & (OutputFlags::RB_SWIZZLE | OutputFlags::NO_POST_SHADER)));
+	const bool isFinalAtOutputResolution = usePostShader && !stereoPostShader_ && postShaderFramebuffers_.size() < postShaderPipelines_.size();
+
+	static bool lastStereoPostShader = false;
+	if (stereoPostShader_ != lastStereoPostShader) {
+		lastStereoPostShader = stereoPostShader_;
+		INFO_LOG(Log::G3D, "Stereo post shaders: %d, %d shader(s) per eye at %dx%d", stereoPostShader_, (int)postShaderPipelines_.size(), postEyeWidth_, postEyeHeight_);
 	}
 
 	// To make buffer updates easier, we use one array of verts.
@@ -1011,13 +1085,21 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	// Grab the previous framebuffer early so we can change previousIndex_ when we want.
 	Draw::Framebuffer *previousFramebuffer = previousFramebuffers_.empty() ? nullptr : previousFramebuffers_[previousIndex_];
 
-	const auto performShaderPass = [&](const ShaderInfo *shaderInfo, Draw::Framebuffer *postShaderFramebuffer, Draw::Pipeline *postShaderPipeline, int vertsOffset) {
+	// srcLayer picks the eye: in stereo the source framebuffer has one layer per eye.
+	const auto performShaderPass = [&](const ShaderInfo *shaderInfo, Draw::Framebuffer *postShaderFramebuffer, Draw::Pipeline *postShaderPipeline, int vertsOffset, int srcLayer) {
+		const auto bindSourceLayer = [&](int binding) {
+			if (srcTexture_) {
+				draw_->BindTexture(binding, srcTexture_);
+			} else {
+				draw_->BindFramebufferAsTexture(srcFramebuffer_, binding, Draw::Aspect::COLOR_BIT, srcLayer);
+			}
+		};
 		if (postShaderOutput_) {
 			draw_->BindFramebufferAsTexture(postShaderOutput_, 0, Draw::Aspect::COLOR_BIT, 0);
 		} else {
-			BindSource(0, false);
+			bindSourceLayer(0);
 		}
-		BindSource(1, false);
+		bindSourceLayer(1);
 		if (shaderInfo->usePreviousFrame)
 			draw_->BindFramebufferAsTexture(previousFramebuffer, 2, Draw::Aspect::COLOR_BIT, 0);
 
@@ -1064,24 +1146,42 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 
 		draw_->UpdateBuffer(vdata_, (const uint8_t *)verts, 0, sizeof(verts), Draw::UPDATE_DISCARD);
 
-		for (size_t i = 0; i < postShaderFramebuffers_.size(); ++i) {
-			Draw::Pipeline *postShaderPipeline = postShaderPipelines_[i];
-			const ShaderInfo *shaderInfo = &postShaderInfo_[i];
-			Draw::Framebuffer *postShaderFramebuffer = postShaderFramebuffers_[i];
-			if (!isFinalAtOutputResolution && i == postShaderFramebuffers_.size() - 1 && !previousFramebuffers_.empty()) {
-				// This is the last pass and we're going direct to the backbuffer after this.
-				// Redirect output to a separate framebuffer to keep the previous frame.
-				previousIndex_++;
-				if (previousIndex_ >= (int)previousFramebuffers_.size())
-					previousIndex_ = 0;
-				postShaderFramebuffer = previousFramebuffers_[previousIndex_];
+		if (stereoPostShader_) {
+			// One run of the chain per eye, each sampling its own layer. The last pass writes into the
+			// eye's half at the size it has on screen, so the two pictures can be copied 1:1 later.
+			for (int eye = 0; eye < 2; ++eye) {
+				postShaderOutput_ = nullptr;
+				lastWidth = srcWidth_;
+				lastHeight = srcHeight_;
+				for (size_t i = 0; i < postShaderPipelines_.size(); ++i) {
+					Draw::Framebuffer *postShaderFramebuffer = i + 1 == postShaderPipelines_.size() ? postEyeFramebuffers_[eye] : postShaderFramebuffers_[i];
+					draw_->BindFramebufferAsRenderTarget(postShaderFramebuffer, {Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE}, "PostShader");
+
+					// Pick vertices 8-11 for the first pass.
+					int vertOffset = i == 0 ? (int)sizeof(Vertex) * 8 : (int)sizeof(Vertex) * 4;
+					performShaderPass(&postShaderInfo_[i], postShaderFramebuffer, postShaderPipelines_[i], vertOffset, eye);
+				}
 			}
+		} else {
+			for (size_t i = 0; i < postShaderFramebuffers_.size(); ++i) {
+				Draw::Pipeline *postShaderPipeline = postShaderPipelines_[i];
+				const ShaderInfo *shaderInfo = &postShaderInfo_[i];
+				Draw::Framebuffer *postShaderFramebuffer = postShaderFramebuffers_[i];
+				if (!isFinalAtOutputResolution && i == postShaderFramebuffers_.size() - 1 && !previousFramebuffers_.empty()) {
+					// This is the last pass and we're going direct to the backbuffer after this.
+					// Redirect output to a separate framebuffer to keep the previous frame.
+					previousIndex_++;
+					if (previousIndex_ >= (int)previousFramebuffers_.size())
+						previousIndex_ = 0;
+					postShaderFramebuffer = previousFramebuffers_[previousIndex_];
+				}
 
-			draw_->BindFramebufferAsRenderTarget(postShaderFramebuffer, {Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE}, "PostShader");
+				draw_->BindFramebufferAsRenderTarget(postShaderFramebuffer, {Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE}, "PostShader");
 
-			// Pick vertices 8-11 for the first pass.
-			int vertOffset = i == 0 ? (int)sizeof(Vertex) * 8 : (int)sizeof(Vertex) * 4;
-			performShaderPass(shaderInfo, postShaderFramebuffer, postShaderPipeline, vertOffset);
+				// Pick vertices 8-11 for the first pass.
+				int vertOffset = i == 0 ? (int)sizeof(Vertex) * 8 : (int)sizeof(Vertex) * 4;
+				performShaderPass(shaderInfo, postShaderFramebuffer, postShaderPipeline, vertOffset, 0);
+			}
 		}
 
 		if (isFinalAtOutputResolution && postShaderInfo_.back().isUpscalingFilter) {
@@ -1106,7 +1206,39 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 		Draw::Framebuffer *postShaderFramebuffer = previousFramebuffers_[previousIndex_];
 
 		draw_->BindFramebufferAsRenderTarget(postShaderFramebuffer, {Draw::RPAction::CLEAR, Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE}, "InterFrameBlit");
-		performShaderPass(shaderInfo, postShaderFramebuffer, postShaderPipeline, postVertsOffset);
+		performShaderPass(shaderInfo, postShaderFramebuffer, postShaderPipeline, postVertsOffset, 0);
+	}
+
+	if (stereoPostShader_) {
+		// Place the two eye pictures in their halves, for CopyToOutput to blit 1:1. The quads need the
+		// same rotation and flip as the full-frame one, so they're built here rather than there.
+		Vertex eyeVerts[8];
+		for (int eye = 0; eye < 2; ++eye) {
+			const FRect &r = eyeRects[eye];
+			Vertex *q = &eyeVerts[eye * 4];
+			q[0] = { r.x, r.y, 0.0f, 0.0f, 0.0f, 0xFFFFFFFF }; // TL
+			q[1] = { r.x + r.w, r.y, 0.0f, 1.0f, 0.0f, 0xFFFFFFFF }; // TR
+			q[2] = { r.x, r.y + r.h, 0.0f, 0.0f, 1.0f, 0xFFFFFFFF }; // BL
+			q[3] = { r.x + r.w, r.y + r.h, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF }; // BR
+			for (int i = 0; i < 4; ++i) {
+				q[i].x = q[i].x * invDestW - 1.0f;
+				q[i].y = q[i].y * invDestH - 1.0f;
+			}
+			if (output.rotation != DisplayRotation::ROTATE_0) {
+				for (int i = 0; i < 4; ++i) {
+					Lin::Vec3 v(q[i].x, q[i].y, q[i].z);
+					v = v * output.rotMatrix;
+					q[i].x = v.x;
+					q[i].y = v.y;
+				}
+			}
+			if (flags & OutputFlags::BACKBUFFER_FLIPPED) {
+				for (int i = 0; i < 4; ++i) {
+					q[i].y = -q[i].y;
+				}
+			}
+		}
+		draw_->UpdateBuffer(vdata_, (const uint8_t *)eyeVerts, 0, sizeof(eyeVerts), Draw::UPDATE_DISCARD);
 	}
 }
 
@@ -1273,8 +1405,9 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 	bool useNearest = outputFlags_ & OutputFlags::NEAREST;
 	bool useStereo = WantStereoPresentation() && stereoPipeline_ != nullptr && StereoSourcePair();  // TODO: Also check that the backend has support for it.
 	const bool vrStereo = UseVRStereoSource();
+	const bool stereoPostShader = stereoPostShader_;
 
-	const bool usePostShader = usePostShader_ && !useStereo && !vrStereo && !(outputFlags_ & (OutputFlags::RB_SWIZZLE | OutputFlags::NO_POST_SHADER));
+	const bool usePostShader = !stereoPostShader && usePostShader_ && !useStereo && !vrStereo && !(outputFlags_ & (OutputFlags::RB_SWIZZLE | OutputFlags::NO_POST_SHADER));
 	const bool isFinalAtOutputResolution = usePostShader && postShaderFramebuffers_.size() < postShaderPipelines_.size();
 	int lastWidth = srcWidth_;
 	int lastHeight = srcHeight_;
@@ -1305,7 +1438,11 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 
 	Draw::Pipeline *pipeline = (outputFlags_ & OutputFlags::RB_SWIZZLE) ? texColorRBSwizzle_ : texColor_;
 
-	if (useStereo) {
+	if (stereoPostShader) {
+		// The chain ran once per eye and both quads are already in the vertex buffer, in NDC and with the
+		// rotation applied, so the plain textured pipeline draws them as they are.
+		draw_->BindPipeline(pipeline);
+	} else if (useStereo) {
 		// StereoSourcePair() above means there are two layers to bind.
 		draw_->BindPipeline(stereoPipeline_);
 		BindSource(0, true);
@@ -1324,10 +1461,16 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 			BindSource(0, false);
 		}
 	}
-	BindSource(1, false);
+	if (!stereoPostShader) {
+		BindSource(1, false);
+	}
 
 	PostShaderUniforms uniforms;
-	if (isFinalAtOutputResolution && previousFramebuffers_.empty()) {
+	if (stereoPostShader) {
+		Draw::VsTexColUB ub{};
+		memcpy(ub.WorldViewProj, Lin::Matrix4x4::identity().m, sizeof(ub.WorldViewProj));
+		draw_->UpdateDynamicUniformBuffer(&ub, sizeof(ub));
+	} else if (isFinalAtOutputResolution && previousFramebuffers_.empty()) {
 		CalculatePostShaderUniforms(lastWidth, lastHeight, (int)rc_.w, (int)rc_.h, &postShaderInfo_.back(), &uniforms);
 		draw_->UpdateDynamicUniformBuffer(&uniforms, sizeof(uniforms));
 		previousUniforms_ = uniforms;
@@ -1358,7 +1501,15 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 
 	CardboardSettings cardboardSettings;
 	GetCardboardSettings(config, output, &cardboardSettings);
-	if (cardboardSettings.enabled) {
+	if (stereoPostShader) {
+		// One eye's picture per half, each at its on-screen size.
+		setViewport(0.0f, 0.0f, (float)output.pixelWidth, (float)output.pixelHeight);
+		for (int eye = 0; eye < 2; ++eye) {
+			draw_->BindFramebufferAsTexture(postEyeFramebuffers_[eye], 0, Draw::Aspect::COLOR_BIT, 0);
+			draw_->BindVertexBuffer(vdata_, (int)sizeof(Vertex) * 4 * eye);
+			draw_->Draw(4, 0);
+		}
+	} else if (cardboardSettings.enabled) {
 		// TODO: This could actually support stereo now, with an appropriate shader.
 
 		// This is what the left eye sees.

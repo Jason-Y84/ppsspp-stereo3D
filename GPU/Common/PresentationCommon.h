@@ -221,6 +221,8 @@ protected:
 	bool CompilePostShader(const ShaderInfo *shaderInfo, Draw::Pipeline **outPipeline) const;
 	bool BuildPostShader(const DisplayLayoutConfig &config, const ShaderInfo *shaderInfo, const ShaderInfo *next, Draw::Pipeline **outPipeline);
 	bool AllocateFramebuffer(int w, int h);
+	// The chain's last pass writes one picture per eye at the size that eye has on screen.
+	bool AllocateEyeFramebuffers(int w, int h);
 
 	bool BindSource(int binding, bool bindStereo);
 
@@ -250,6 +252,10 @@ protected:
 	std::vector<Draw::Framebuffer *> postShaderFramebuffers_;
 	std::vector<ShaderInfo> postShaderInfo_;
 	std::vector<Draw::Framebuffer *> previousFramebuffers_;
+	// One picture per eye when the chain runs in stereo (see stereoPostShader_).
+	Draw::Framebuffer *postEyeFramebuffers_[2] = {};
+	int postEyeWidth_ = 0;
+	int postEyeHeight_ = 0;
 	
 	Draw::Pipeline *stereoPipeline_ = nullptr;
 	ShaderInfo *stereoShaderInfo_ = nullptr;
@@ -288,6 +294,8 @@ protected:
 
 	// Carry over info between RunPostShaderPasses and CopyToOutput.
 	Draw::Framebuffer *postShaderOutput_ = nullptr;
+	// Set by RunPostshaderPasses: the chain ran per eye, and postEyeFramebuffers_ holds the two pictures.
+	bool stereoPostShader_ = false;
 	FRect rc_;
 	OutputFlags outputFlags_ = OutputFlags::DEFAULT;
 };

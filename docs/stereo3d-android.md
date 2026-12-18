@@ -100,7 +100,10 @@ vec4 outPos = mul(u_proj, viewPos);
 - `through` 模式（`!useHWTransform`，`VertexShaderGenerator.cpp:513-531`）把顶点直接当 clip 坐标，
   不加偏移 —— HUD/纯 2D 天然零视差，与 Dolphin 的正交归零一致。
 - spline/bezier：CPU 细分后走 through，`w` 已压平，拿不到深度视差。
-- 用户后处理链：立体开启时整体跳过（`PresentationCommon.cpp:780-784`），因为中间目标是单层。
+- 用户后处理链：拆半输出（SideBySide / TopAndBottom）时逐眼各跑一遍，末趟直接写进该眼那半幅的
+  `postEyeFramebuffers_`，最后两次 1:1 blit 摆进左右（或上下）两半；只在半屏内部合成的 shader
+  （RedBlue 这类）和 `usePreviousFrame` 的链仍整体跳过，因为前者要在一次 fragment 里混合两眼、
+  后者要两只眼各一套历史帧。
 - 后端：只有 Vulkan 的 `multiViewSupported` 为 true；GLES/Metal 为 false。
 
 ## 4. 差距分析
