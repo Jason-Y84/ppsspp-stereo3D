@@ -29,6 +29,20 @@ Both need a Mac, and both decide the shape of a later milestone:
    (`thin3d_metal.mm:1143-1228`, `MTLBlitOptionDepthFromDepthStencil`). If the scaled path fails, read
    the full size and downsample on the CPU.
 
+### What the code says
+
+1. **No, `gl_ViewIndex` is a constant.** `TranslateVulkanGLSLToMSL` leaves `multiview` off
+   (`MetalRenderManager.mm:126-138`), and SPIRV-Cross then replaces the builtin with the constant 0
+   ("when not running under a multiview render pass, ViewIndex is 0", `spirv_msl.cpp:16009-16017`);
+   `[[amplification_id]]` needs `multiview && multiview_layered_rendering`. So the stereo vertex code
+   already in the generator always takes the `-1` branch, and M4 has to drive the eye from
+   `u_stereoEye` instead. This is also why M2's two-layer framebuffer shows the left eye.
+2. **The scaled path doesn't blit.** `ReadbackDepthbuffer` reads the framebuffer directly only at its
+   own size; a scaled read draws the depth-download shader into a temp framebuffer and copies that back
+   unscaled (`DepthBufferCommon.cpp:190-249`), which is a path Metal already has. What is left to check
+   on a device is that the download shader compiles for Metal and gets the depth texture, which is what
+   M6 does with `ShaderHunt::SampleSceneDepth()`. Note the extra cost of the two-layer depth texture.
+
 ## M0 - A phone build that boots
 
 - `./b-ios.sh` builds the device package, `./b-ios-simulator.sh` the simulator one
