@@ -201,6 +201,12 @@ void BuildGraphicsSettings(SettingsPage *page) {
 		previous = g_Config.iExternalDisplay;
 		System_Notify(SystemNotification::EXTERNAL_DISPLAY_CHANGED);
 	});
+#if PPSSPP_PLATFORM(ANDROID)
+	// AR glasses often report no EDID product info, which the automatic pick rejects. Let the user pick the screen.
+	page->Choice("Choose the display").OnClick([](UI::EventParams &) {
+		System_Notify(SystemNotification::PICK_EXTERNAL_DISPLAY);
+	});
+#endif
 #endif
 
 	// Backends that don't allow a device choice will only expose one device.
@@ -216,6 +222,18 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	page->Setting(&g_Config.iInternalResolution).EnabledFunc([] {
 		return !g_Config.bSoftwareRendering && !g_Config.bSkipBufferEffects;
 	});
+
+	// Stereo needs multiview, which only the Vulkan backend has at the moment.
+	if (draw->GetDeviceCaps().multiViewSupported) {
+		page->Header({ I18NCat::GRAPHICS, "Stereoscopic 3D" });
+		page->Setting(&g_Config.bStereoRendering);
+		page->Setting(&g_Config.fStereoSeparation).Enabled(&g_Config.bStereoRendering);
+		page->Setting(&g_Config.fStereoConvergence).Enabled(&g_Config.bStereoRendering);
+		page->Setting(&g_Config.bStereoSwapEyes).Enabled(&g_Config.bStereoRendering);
+		page->Setting(&g_Config.bStereoFullWidth).Enabled(&g_Config.bStereoRendering);
+		// Global, and left enabled so it can be turned on before stereo is, in the main menu.
+		page->Setting(&g_Config.bStereoUI);
+	}
 
 	if (deviceType != DEVICE_TYPE_VR) {
 		page->Setting(&g_Config.bSoftwareRendering).EnabledFunc([] {

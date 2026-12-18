@@ -104,19 +104,22 @@ R"(  vec4 u_ambient;
   vec3 u_lightspecular[4];
 )";
 
-// VR (GPU_USE_VIRTUAL_REALITY) on Vulkan. Pushed right after UB_VS_FS_Base, as the end of the
-// vertex shader's base block, so other backends and non-VR drawing don't pay for it.
+// VR (GPU_USE_VIRTUAL_REALITY) on Vulkan, or plain stereo (GPU_USE_SINGLE_PASS_STEREO).
+// Pushed right after UB_VS_FS_Base, as the end of the vertex shader's base block, so other
+// backends and mono drawing don't pay for it.
 struct alignas(16) UB_VS_VR {
 	float projLens[16];  // The headset's projection, with the game's signs.
 	float viewRight[12];  // The right eye's view. The left eye's (or the only one) is in the base view.
-	float scaleX; float scaleY; float padding[2];  // HUD scaling.
+	float scaleX; float scaleY;  // HUD scaling.
+	// Plain stereo: per-eye horizontal separation in NDC, and the convergence plane's clip w.
+	float stereoX; float stereoY;
 };
 static_assert(sizeof(UB_VS_VR) == 128);
 
 static const char * const ub_vrStr =
 R"(  mat4 u_proj_lens;
   mat3x4 u_viewR;
-  float u_scaleX; float u_scaleY; vec2 u_vrPadding;
+  float u_scaleX; float u_scaleY; float u_stereoX; float u_stereoY;
 )";
 
 // useBufferedRendering is only used to determine the rotation uniform.
@@ -125,6 +128,8 @@ void LightUpdateUniforms(UB_VS_Lights *ub, uint64_t dirtyUniforms);
 // Call for every draw after BaseUpdateUniforms: the HUD guess depends on state that dirties nothing.
 // Replaces the base view with the left eye's.
 void VRUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr, uint64_t dirtyUniforms);
+// Fills the plain stereo separation and convergence. Returns true if they changed.
+bool StereoUpdateUniforms(UB_VS_VR *vr);
 // Whether a draw looks like part of the HUD, which VR scales down to keep in view.
 bool GuessVRDrawingHUD(bool is2D, bool flatScreen);
 

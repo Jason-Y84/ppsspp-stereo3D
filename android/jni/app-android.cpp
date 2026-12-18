@@ -633,6 +633,10 @@ static std::string QueryConfig(std::string_view query) {
 		// Whether the game goes to a second display, see ExternalDisplayPresentation.java. The running backend: the
 		// setting is already the new one while the restart prompt for a change is up.
 		return GetGPUBackend() == GPUBackend::VULKAN && g_Config.iExternalDisplay == (int)ExternalDisplayMode::SHOW_GAME ? "1" : "0";
+	} else if (query == "externalDisplaySupported") {
+		// Whether the backend can draw to a second surface at all, whatever the setting says. The picker says so
+		// instead of silently doing nothing on other backends.
+		return GetGPUBackend() == GPUBackend::VULKAN ? "1" : "0";
 	} else {
 		return "";
 	}
@@ -1182,6 +1186,9 @@ void System_Notify(SystemNotification notification) {
 	case SystemNotification::EXTERNAL_DISPLAY_CHANGED:
 		PushCommand("externalDisplay", "");
 		break;
+	case SystemNotification::PICK_EXTERNAL_DISPLAY:
+		PushCommand("pickExternalDisplay", "");
+		break;
 	case SystemNotification::TEST_JAVA_EXCEPTION:
 		PushCommand("testException", "This is a test exception");
 		break;
@@ -1545,6 +1552,10 @@ extern "C" void JNICALL Java_org_ppsspp_ppsspp_NativeApp_sendMessageFromJava(JNI
 		sustainedPerfSupported = true;
 	} else if (msg == "external_display_blocked") {
 		externalDisplayBlocked = true;
+	} else if (msg == "external_display_show_game") {
+		// Picking a screen in the picker means showing the game there, even after "Play on this screen". The setting
+		// itself is hidden on devices that block external displays, so the picker is the only way back.
+		System_PostUIMessage(UIMessage::EXTERNAL_DISPLAY_SHOW_GAME);
 	} else if (msg == "safe_insets") {
 		// INFO_LOG(Log::System, "Got insets: %s", prm.c_str());
 		// We don't bother with supporting exact rectangular regions. Safe insets are good enough.

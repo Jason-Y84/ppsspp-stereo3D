@@ -237,33 +237,56 @@ Bounds UIContext::GetLayoutBounds(ViewLayoutMode layoutMode, bool immersiveMode,
 	return bounds;
 }
 
+void UIContext::SetViewRect(const Bounds &rect) {
+	Flush();
+	viewRect_ = rect;
+	const bool hasView = rect.w > 0.0f && rect.h > 0.0f;
+	viewScaleX_ = hasView && g_display.pixel_xres > 0 ? rect.w / g_display.pixel_xres : 1.0f;
+	viewScaleY_ = hasView && g_display.pixel_yres > 0 ? rect.h / g_display.pixel_yres : 1.0f;
+	ActivateTopScissor();
+}
+
 void UIContext::ActivateTopScissor() {
-	Bounds bounds;
+	int vx1 = 0;
+	int vy1 = 0;
+	int vx2 = g_display.pixel_xres;
+	int vy2 = g_display.pixel_yres;
+	if (viewRect_.w > 0.0f && viewRect_.h > 0.0f) {
+		vx1 = (int)viewRect_.x;
+		vy1 = (int)viewRect_.y;
+		vx2 = vx1 + (int)viewRect_.w;
+		vy2 = vy1 + (int)viewRect_.h;
+	}
+
+	int x1, y1, x2, y2;
 	if (scissorStack_.size()) {
-		float scale_x = g_display.pixel_in_dps_x;
-		float scale_y = g_display.pixel_in_dps_y;
-		bounds = scissorStack_.back();
+		float scale_x = g_display.pixel_in_dps_x * viewScaleX_;
+		float scale_y = g_display.pixel_in_dps_y * viewScaleY_;
+		Bounds bounds = scissorStack_.back();
 		// Round each edge outwards, keeping any pixel the bounds touch (antialiased edges included).
 		// Rounding the size separately from the position can lose the last row or column.
-		int x1 = (int)floorf(scale_x * bounds.x);
-		int y1 = (int)floorf(scale_y * bounds.y);
-		int x2 = (int)ceilf(scale_x * bounds.x2());
-		int y2 = (int)ceilf(scale_y * bounds.y2());
-		if (x1 < 0 || y1 < 0 || x2 > g_display.pixel_xres || y2 > g_display.pixel_yres) {
-			DEBUG_LOG(Log::G3D, "UI scissor out of bounds: %d,%d-%d,%d / %d,%d", x1, y1, x2, y2, g_display.pixel_xres, g_display.pixel_yres);
-		}
-		x1 = std::clamp(x1, 0, g_display.pixel_xres - 1);
-		y1 = std::clamp(y1, 0, g_display.pixel_yres - 1);
-		x2 = std::clamp(x2, x1, g_display.pixel_xres);
-		y2 = std::clamp(y2, y1, g_display.pixel_yres);
-		// Avoid invalid rects
-		int w = std::max(1, x2 - x1);
-		int h = std::max(1, y2 - y1);
-		draw_->SetScissorRect(x1, y1, w, h);
+		x1 = (int)floorf(scale_x * bounds.x) + vx1;
+		y1 = (int)floorf(scale_y * bounds.y) + vy1;
+		x2 = (int)ceilf(scale_x * bounds.x2()) + vx1;
+		y2 = (int)ceilf(scale_y * bounds.y2()) + vy1;
 	} else {
 		// Avoid rounding errors
-		draw_->SetScissorRect(0, 0, g_display.pixel_xres, g_display.pixel_yres);
+		x1 = vx1;
+		y1 = vy1;
+		x2 = vx2;
+		y2 = vy2;
 	}
+	if (x1 < vx1 || y1 < vy1 || x2 > vx2 || y2 > vy2) {
+		DEBUG_LOG(Log::G3D, "UI scissor out of bounds: %d,%d-%d,%d / %d,%d", x1, y1, x2, y2, g_display.pixel_xres, g_display.pixel_yres);
+	}
+	x1 = std::clamp(x1, vx1, vx2 - 1);
+	y1 = std::clamp(y1, vy1, vy2 - 1);
+	x2 = std::clamp(x2, x1, vx2);
+	y2 = std::clamp(y2, y1, vy2);
+	// Avoid invalid rects
+	int w = std::max(1, x2 - x1);
+	int h = std::max(1, y2 - y1);
+	draw_->SetScissorRect(x1, y1, w, h);
 }
 
 void UIContext::SetFontScale(float scaleX, float scaleY) {

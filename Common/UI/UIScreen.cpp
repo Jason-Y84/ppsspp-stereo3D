@@ -181,22 +181,36 @@ ScreenRenderFlags UIScreen::render(ScreenRenderMode mode) {
 	}
 
 	UIContext &uiContext = *screenManager()->getUIContext();
+
+	// The view rect only squeezes the result, so one layout serves both eyes.
 	if (root_) {
 		UI::LayoutViewHierarchy(uiContext, GetContentBounds(uiContext), root_);
 	}
 
-	uiContext.PushTransform({translation_, scale_, alpha_});
+	// Stereoscopic output: one copy of the UI per eye, each squeezed into its half of the output.
+	const int views = screenManager()->UIStereoViews();
+	for (int view = 0; view < views; view++) {
+		if (views > 1) {
+			screenManager()->BeginUIView(view);
+		}
 
-	uiContext.Begin();
-	DrawBackground(uiContext);
-	if (root_) {
-		root_->Draw(uiContext);
+		uiContext.PushTransform({translation_, scale_, alpha_});
+
+		uiContext.Begin();
+		DrawBackground(uiContext);
+		if (root_) {
+			root_->Draw(uiContext);
+		}
+		uiContext.Flush();
+		DrawForeground(uiContext);
+		uiContext.Flush();
+
+		uiContext.PopTransform();
+
+		if (views > 1) {
+			screenManager()->EndUIView();
+		}
 	}
-	uiContext.Flush();
-	DrawForeground(uiContext);
-	uiContext.Flush();
-
-	uiContext.PopTransform();
 
 	return ScreenRenderFlags::NONE;
 }

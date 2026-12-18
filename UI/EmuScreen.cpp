@@ -2233,67 +2233,88 @@ void EmuScreen::renderUI() {
 	// This sets up some important states but not the viewport.
 	ctx->Begin();
 
-	if (imposeHome_->IsVisible() && PSP_IsInited()) {
-		// Over the PSP screen, wherever the layout puts it.
-		imposeHome_->Draw(*ctx, PSPScreenBounds());
-	}
-
-	if (gameBoot_ && gameBoot_->IsPlaying()) {
-		// With the movie where the PSP's screen goes.
-		gameBoot_->Draw(*ctx, PSPScreenBounds());
-	}
-
+	// The view rect only squeezes the result, so one layout serves both eyes.
 	if (root_) {
 		UI::LayoutViewHierarchy(*ctx, RootMargins(), root_, LayoutMode(), UseImmersiveMode());
-		root_->Draw(*ctx);
 	}
 
-	if (PSP_IsInited()) {
-		if ((DebugOverlay)g_Config.iDebugOverlay == DebugOverlay::CONTROL) {
-			DrawControlMapperOverlay(ctx, ctx->GetLayoutBounds(ViewLayoutMode::ApplyInsets, UseImmersiveMode()), g_controlMapper);
+	// Stereoscopic output: one copy of the UI per eye, each squeezed into its half of the output, so the
+	// menus can be used with the glasses on.
+	const int views = screenManager()->UIStereoViews();
+	for (int view = 0; view < views; view++) {
+		if (views > 1) {
+			screenManager()->BeginUIView(view);
 		}
-		if (g_Config.iShowStatusFlags) {
-			// Top right, so it can't skip the side insets like the controls can.
-			DrawFPS(ctx, ctx->GetLayoutBounds(ViewLayoutMode::ApplyInsets, UseImmersiveMode()));
+
+		// The boot movie and the impose-home overlay go where the PSP screen is. In stereo the whole view is
+		// the closest match, since that is what each eye's half is filled from.
+		const Bounds screenBounds = views > 1 ? ctx->GetLayoutBounds(ViewLayoutMode::IgnoreInsets, UseImmersiveMode()) : PSPScreenBounds();
+
+		if (imposeHome_->IsVisible() && PSP_IsInited()) {
+			// Over the PSP screen, wherever the layout puts it.
+			imposeHome_->Draw(*ctx, screenBounds);
 		}
-	}
 
-	if ((DebugOverlay)g_Config.iDebugOverlay == DebugOverlay::FRAME_PROFILE && PSP_IsInited()) {
-		DrawProfile(*ctx);
-	}
+		if (gameBoot_ && gameBoot_->IsPlaying()) {
+			// With the movie where the PSP's screen goes.
+			gameBoot_->Draw(*ctx, screenBounds);
+		}
 
-	if (g_Config.bShowGPOLEDs) {
-		// Draw a vertical strip of LEDs at the right side of the screen.
-		const float ledSize = 24.0f;
-		const float spacing = 4.0f;
-		const float height = 8 * ledSize + 7 * spacing;
-		const float x = ctx->GetBounds().w - spacing - ledSize;
-		const float y = (ctx->GetBounds().h - height) * 0.5f;
-		ctx->FillRect(UI::Drawable(0xFF000000), Bounds(x - spacing, y - spacing, ledSize + spacing * 2, height + spacing * 2));
-		for (int i = 0; i < 8; i++) {
-			int bit = (g_GPOBits >> i) & 1;
-			uint32_t color = 0xFF30FF30;
-			if (!bit) {
-				color = darkenColor(darkenColor(color));
+		if (root_) {
+			root_->Draw(*ctx);
+		}
+
+		if (PSP_IsInited()) {
+			if ((DebugOverlay)g_Config.iDebugOverlay == DebugOverlay::CONTROL) {
+				DrawControlMapperOverlay(ctx, ctx->GetLayoutBounds(ViewLayoutMode::ApplyInsets, UseImmersiveMode()), g_controlMapper);
 			}
-			Bounds ledBounds(x, y + (spacing + ledSize) * i, ledSize, ledSize);
-			ctx->FillRect(UI::Drawable(color), ledBounds);
+			if (g_Config.iShowStatusFlags) {
+				// Top right, so it can't skip the side insets like the controls can.
+				DrawFPS(ctx, ctx->GetLayoutBounds(ViewLayoutMode::ApplyInsets, UseImmersiveMode()));
+			}
 		}
+
+		if ((DebugOverlay)g_Config.iDebugOverlay == DebugOverlay::FRAME_PROFILE && PSP_IsInited()) {
+			DrawProfile(*ctx);
+		}
+
+		if (g_Config.bShowGPOLEDs) {
+			// Draw a vertical strip of LEDs at the right side of the screen.
+			const float ledSize = 24.0f;
+			const float spacing = 4.0f;
+			const float height = 8 * ledSize + 7 * spacing;
+			const float x = ctx->GetBounds().w - spacing - ledSize;
+			const float y = (ctx->GetBounds().h - height) * 0.5f;
+			ctx->FillRect(UI::Drawable(0xFF000000), Bounds(x - spacing, y - spacing, ledSize + spacing * 2, height + spacing * 2));
+			for (int i = 0; i < 8; i++) {
+				int bit = (g_GPOBits >> i) & 1;
+				uint32_t color = 0xFF30FF30;
+				if (!bit) {
+					color = darkenColor(darkenColor(color));
+				}
+				Bounds ledBounds(x, y + (spacing + ledSize) * i, ledSize, ledSize);
+				ctx->FillRect(UI::Drawable(color), ledBounds);
+			}
+			ctx->Flush();
+		}
+
+		if (coreState == CORE_RUNTIME_ERROR || coreState == CORE_STEPPING_CPU) {
+			const MIPSExceptionInfo &info = Core_GetExceptionInfo();
+			if (info.type != MIPSExceptionType::NONE) {
+				DrawCrashDump(ctx, gamePath_);
+			} else {
+				// We're somehow in ERROR or STEPPING without a crash dump. This case is what lead
+				// to the bare "Resume" and "Reset" buttons without a crash dump before, in cases
+				// where we were unable to ignore memory errors.
+			}
+		}
+
 		ctx->Flush();
-	}
 
-	if (coreState == CORE_RUNTIME_ERROR || coreState == CORE_STEPPING_CPU) {
-		const MIPSExceptionInfo &info = Core_GetExceptionInfo();
-		if (info.type != MIPSExceptionType::NONE) {
-			DrawCrashDump(ctx, gamePath_);
-		} else {
-			// We're somehow in ERROR or STEPPING without a crash dump. This case is what lead
-			// to the bare "Resume" and "Reset" buttons without a crash dump before, in cases
-			// where we were unable to ignore memory errors.
+		if (views > 1) {
+			screenManager()->EndUIView();
 		}
 	}
-
-	ctx->Flush();
 }
 
 void EmuScreen::SetAutomationReady() {

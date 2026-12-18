@@ -231,6 +231,21 @@ void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, fl
 	}
 }
 
+int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, bool fullWidth, float dpScaleX, float dpScaleY, Bounds *views) {
+	// The same area the game's picture gets (see RunPostshaderPasses), on this output.
+	FRect area = GetScreenFrame(config.bIgnoreScreenInsets, output);
+	if (!fullWidth) {
+		FRect picture;
+		CalculateDisplayOutputRect(config, &picture, 480.0f, 272.0f, area, config.iInternalScreenRotation, output.orientation);
+		area = picture;
+	}
+	// The stereo shader puts one eye in each half of that.
+	const float halfWidth = area.w * 0.5f;
+	views[0] = Bounds(area.x * dpScaleX, area.y * dpScaleY, halfWidth * dpScaleX, area.h * dpScaleY);
+	views[1] = Bounds((area.x + halfWidth) * dpScaleX, area.y * dpScaleY, halfWidth * dpScaleX, area.h * dpScaleY);
+	return 2;
+}
+
 PresentationCommon::PresentationCommon(Draw::DrawContext *draw) : draw_(draw) {
 	CreateDeviceObjects();
 }
@@ -798,7 +813,29 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 		frame.w /= 2.0;
 		pixelWidth /= 2;
 	}
-	CalculateDisplayOutputRect(config, &rc_, 480.0f, 272.0f, frame, uvRotation, output.orientation);
+	// Full-width stereo gives each eye the whole output: one eye per half, with no letterbox inside the
+	// half. AR glasses take each half as the complete image for that eye, so anything less leaves the
+	// picture floating in the middle of the eye. An output that takes the game from the primary always
+	// gets that layout; the setting only decides it on the primary itself.
+	bool fullWidthStereo = useStereo && (g_Config.bStereoFullWidth || hasOutputOverride_);
+	float srcW = 480.0f;
+	float srcH = 272.0f;
+	if (fullWidthStereo) {
+		rc_ = frame;
+	} else {
+		CalculateDisplayOutputRect(config, &rc_, srcW, srcH, frame, uvRotation, output.orientation);
+	}
+
+	// Logged when it changes, to make sense of reports that the stereo output modes don't work.
+	static bool lastStereo = false;
+	static bool lastFullWidth = false;
+	if (useStereo != lastStereo || fullWidthStereo != lastFullWidth) {
+		INFO_LOG(Log::G3D, "Stereo output: stereo=%d fullWidth=%d (%s), rotation %d, stretch %d -> %.0fx%.0f at %.0f,%.0f of %dx%d",
+			useStereo, fullWidthStereo, g_Config.sStereoToMonoShader.c_str(), (int)g_display.rotation, config.bDisplayStretch,
+			rc_.w, rc_.h, rc_.x, rc_.y, pixelWidth, pixelHeight);
+		lastStereo = useStereo;
+		lastFullWidth = fullWidthStereo;
+	}
 	if (flags & OutputFlags::NATIVE_SIZE) {
 		// Top-left, or bottom-left in a flipped (OpenGL) backbuffer.
 		rc_.w = (u1 - u0) * srcWidth_;

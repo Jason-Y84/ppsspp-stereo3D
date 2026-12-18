@@ -294,6 +294,7 @@ enum class SystemNotification {
 	BEFORE_CONFIG_SAVE_ON_EXIT,
 	TOP_LEVEL_CHANGED,  // NativeIsAtTopLevel() changed. From the render thread.
 	EXTERNAL_DISPLAY_CHANGED,  // g_Config.iExternalDisplay changed.
+	PICK_EXTERNAL_DISPLAY,  // Ask the user which screen the game should go on.
 };
 
 // I guess it's not super great architecturally to centralize this, since it's not general - but same with a lot of
@@ -337,6 +338,7 @@ enum class UIMessage {
 	SAVESTATE_SLOT_SAVED,  // A save state save finished: written, failed or refused.
 	SOFT_KEYBOARD_HIDDEN,  // The platform closed a soft keyboard forced by System_SetSoftKeyboardForced.
 	GAME_FILE_CHANGED,  // A game file changed, like an iCloud download finishing, so what was read from it is stale. The value is its path.
+	EXTERNAL_DISPLAY_SHOW_GAME,  // Put the game back on the second display the user picked, after "Play on this screen".
 };
 
 std::string System_GetProperty(SystemProperty prop);

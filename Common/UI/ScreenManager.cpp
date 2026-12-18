@@ -1,3 +1,5 @@
+#include <cmath>
+
 #include "Common/System/Display.h"
 #include "Common/System/System.h"
 #include "Common/Data/Collections/TinySet.h"
@@ -83,7 +85,14 @@ void ScreenManager::ProcessInputEvent(const QueuedEvent &event) {
 	switch (event.type) {
 	case QueuedEventType::TOUCH:
 	{
-		const TouchInput &touch = event.touch;
+		TouchInput touch = event.touch;
+		// With the UI drawn once per eye, either copy works: map the touch back through the squeeze of the
+		// view it landed in, which is the coordinate space the UI is laid out in.
+		if (uiStereoViews_ > 1 && !(touch.flags & TouchInputFlags::RELEASE_ALL)) {
+			const Bounds &eye = uiViewBounds_[touch.x >= uiViewBounds_[1].x ? 1 : 0];
+			touch.x = (touch.x - eye.x) * g_display.dp_xres / eye.w;
+			touch.y = (touch.y - eye.y) * g_display.dp_yres / eye.h;
+		}
 		// Send release all events to every screen layer.
 		if (touch.flags & TouchInputFlags::RELEASE_ALL) {
 			for (auto &layer : stack_) {
@@ -263,6 +272,30 @@ void ScreenManager::resized() {
 	for (auto &layer : stack_) {
 		layer.screen->resized();
 	}
+}
+
+void ScreenManager::BeginUIView(int view) {
+	_assert_(view >= 0 && view < uiStereoViews_);
+	const Bounds &eye = uiViewBounds_[view];
+
+	uiContext_->SetViewRect(Bounds(eye.x * g_display.pixel_in_dps_x, eye.y * g_display.pixel_in_dps_y,
+		eye.w * g_display.pixel_in_dps_x, eye.h * g_display.pixel_in_dps_y));
+
+	// The whole UI is squeezed into this eye's part of the output, the same way the game picture is squeezed
+	// there, so the glasses' lens puts it back at the size it has on the phone. The squeeze happens in dp,
+	// ahead of the projection and the display rotation.
+	Lin::Matrix4x4 toEye;
+	toEye.setIdentity();
+	toEye.translateAndScale(Lin::Vec3(eye.x, eye.y, 0.0f),
+		Lin::Vec3(eye.w / (float)g_display.dp_xres, eye.h / (float)g_display.dp_yres, 1.0f));
+	uiContext_->Draw()->PushDrawMatrix(toEye * ComputeOrthoMatrix((float)g_display.dp_xres, (float)g_display.dp_yres, draw_->GetDeviceCaps().coordConvention));
+}
+
+void ScreenManager::EndUIView() {
+	// Anything still queued was built for this eye's matrix and scissor.
+	uiContext_->Flush();
+	uiContext_->Draw()->PopDrawMatrix();
+	uiContext_->SetViewRect(Bounds());
 }
 
 ScreenRenderFlags ScreenManager::Render(std::function<void()> afterPreRender) {

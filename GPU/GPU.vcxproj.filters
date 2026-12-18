@@ -630,6 +630,9 @@
     <None Include="..\assets\shaders\stereo_sbs.fsh">
       <Filter>Shaders</Filter>
     </None>
+    <None Include="..\assets\shaders\stereo_tab.fsh">
+      <Filter>Shaders</Filter>
+    </None>
     <None Include="..\assets\shaders\4xhqglsl.fsh">
       <Filter>Shaders</Filter>
     </None>

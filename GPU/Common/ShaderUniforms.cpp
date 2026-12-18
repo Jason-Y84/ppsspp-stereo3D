@@ -277,6 +277,36 @@ void VRUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr, uint64_t dirtyUniforms)
 	}
 }
 
+bool StereoUpdateUniforms(UB_VS_VR *vr) {
+	// Leave 2D and orthographic projection alone, like Dolphin does. The PSP stores matrices for
+	// row-vector multiplication, so projMatrix[11] is M[2][3], which perspective sets to -1.
+	const float *m = gstate.projMatrix;
+	float sep = 0.0f;
+	float conv = 0.0f;
+	if (m[11] < -0.5f) {
+		// z_ndc = m32 / w - m22, solved for the w of a depth fraction t in [-1, 1].
+		const float t = g_Config.fStereoConvergence * 2.0f - 1.0f;
+		const float denom = t + m[10];
+		if (fabsf(denom) > 1e-5f) {
+			conv = m[14] / denom;
+			// The far plane can put w at (or past) infinity when the matrix is degenerate.
+			if (!(conv >= 0.0f)) {
+				conv = 0.0f;
+			} else if (conv > 65536.0f) {
+				conv = 65536.0f;
+			}
+		}
+		sep = g_Config.bStereoSwapEyes ? -g_Config.fStereoSeparation : g_Config.fStereoSeparation;
+	}
+
+	if (vr->stereoX == sep && vr->stereoY == conv) {
+		return false;
+	}
+	vr->stereoX = sep;
+	vr->stereoY = conv;
+	return true;
+}
+
 void DirtyDepalForDraw(bool pixelMapped) {
 	// The locked byte only holds for the draw the software transform worked it out for. Through mode always goes
 	// through it, so a value left over from a culled draw can't reach a hardware transformed one.

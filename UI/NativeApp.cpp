@@ -1338,6 +1338,39 @@ void NativeShutdownGraphics(GraphicsContext *graphicsContext) {
 
 static void SendMouseDeltaAxis();
 
+// The UI is drawn once per eye when the game is rendered stereoscopically, so the menus are usable with
+// the glasses on instead of straddling the middle of the output. Each eye gets the part of the screen the
+// game picture has there, so the UI matches it whether the game is laid out full-width or not.
+static int StereoscopicUIViews(Bounds *view0, Bounds *view1) {
+	if (!g_Config.bStereoRendering || !g_Config.bStereoUI || IsVREnabled())
+		return 1;
+	// Same requirement as the stereo rendering itself.
+	if (!g_draw || !g_draw->GetDeviceCaps().multiViewSupported)
+		return 1;
+	// With the game on a second display, this screen only has the menus, and they're only read here, so they
+	// stay whole instead of being split between the eyes.
+	if (g_screenManager && g_screenManager->FindOutput(OutputRole::Game))
+		return 1;
+
+	// The part of the output the game picture gets, in pixels: the whole screen with the stereo output laid
+	// out full-width, and otherwise where the PSP's 480x272 goes, exactly as the presentation works it out.
+	const DisplayLayoutConfig &config = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
+	Bounds eyes[2];
+	CalculateStereoUIViews(config, PrimaryOutputParams(g_display.pixel_xres, g_display.pixel_yres), g_Config.bStereoFullWidth,
+		g_display.dpi_scale_x, g_display.dpi_scale_y, eyes);
+	*view0 = eyes[0];
+	*view1 = eyes[1];
+
+	// Logged when it changes, to compare against the "Stereo output:" line the presentation logs.
+	static Bounds lastView;
+	if (view0->x != lastView.x || view0->w != lastView.w || view0->h != lastView.h) {
+		INFO_LOG(Log::G3D, "Stereo UI views: fullWidth=%d, each eye %.0fx%.0f dp at %.0f,%.0f of %dx%d dp",
+			(int)g_Config.bStereoFullWidth, view0->w, view0->h, view0->x, view0->y, g_display.dp_xres, g_display.dp_yres);
+		lastView = *view0;
+	}
+	return 2;
+}
+
 void NativeFrame(GraphicsContext *graphicsContext) {
 	PROFILE_END_FRAME();
 
@@ -1437,6 +1470,10 @@ void NativeFrame(GraphicsContext *graphicsContext) {
 	if (g_Config.bGpuLogProfiler)
 		debugFlags |= Draw::DebugFlags::PROFILE_SCOPES;
 	g_draw->BeginFrame(debugFlags);
+
+	// Stereoscopic output puts one eye's image in each half of the output, so the UI follows it.
+	Bounds view0, view1;
+	g_screenManager->SetUIStereoViews(StereoscopicUIViews(&view0, &view1), view0, view1);
 
 	g_screenManager->ProcessScreenSwitches();
 
@@ -1703,6 +1740,15 @@ bool HandleGlobalMessage(UIMessage message, const std::string &value) {
 	} else if (message == UIMessage::GAME_FILE_CHANGED) {
 		if (g_gameInfoCache) {
 			g_gameInfoCache->Forget(Path(value));
+		}
+		return true;
+	} else if (message == UIMessage::EXTERNAL_DISPLAY_SHOW_GAME) {
+		// The picker means "show the game on this screen", so it also undoes "Play on this screen".
+		if (g_Config.iExternalDisplay != (int)ExternalDisplayMode::SHOW_GAME) {
+			INFO_LOG(Log::G3D, "Showing the game on the picked display again");
+			g_Config.iExternalDisplay = (int)ExternalDisplayMode::SHOW_GAME;
+			g_Config.Save("ExternalDisplayShowGame");
+			System_Notify(SystemNotification::EXTERNAL_DISPLAY_CHANGED);
 		}
 		return true;
 	} else {

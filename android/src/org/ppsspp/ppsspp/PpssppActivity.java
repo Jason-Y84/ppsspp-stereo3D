@@ -1010,6 +1010,18 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		updateSustainedPerformanceMode();
 	}
 
+	// The display the user picked for the game, or -1 for automatic. Only the Java side needs it.
+	private static final String DISPLAY_PREFS = "ppsspp_displays";
+	private static final String PREF_EXTERNAL_DISPLAY_ID = "externalDisplayId";
+
+	private int getPickedExternalDisplayId() {
+		return getSharedPreferences(DISPLAY_PREFS, MODE_PRIVATE).getInt(PREF_EXTERNAL_DISPLAY_ID, -1);
+	}
+
+	private void setPickedExternalDisplayId(int displayId) {
+		getSharedPreferences(DISPLAY_PREFS, MODE_PRIVATE).edit().putInt(PREF_EXTERNAL_DISPLAY_ID, displayId).apply();
+	}
+
 	// Shows the game on a presentation display (like a TV on HDMI), if there's one, the backend can draw
 	// to a second surface (Vulkan) and the setting says so. Otherwise Android mirrors the phone there.
 	private void updateExternalDisplay() {
@@ -1019,12 +1031,39 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		int ownDisplayId = getWindowManager().getDefaultDisplay().getDisplayId();
 		Display[] presentationDisplays = displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
 		if (externalDisplayWatched && "1".equals(NativeApp.queryConfig("externalDisplayOutput"))) {
-			for (Display candidate : presentationDisplays) {
-				if (candidate.getDisplayId() != ownDisplayId && whyNotATv(candidate) == null) {
-					display = candidate;
-					break;
+			// What the user picked wins over whyNotATv, which rejects screens that don't say what they are.
+			int pickedDisplayId = getPickedExternalDisplayId();
+			if (pickedDisplayId >= 0 && pickedDisplayId != ownDisplayId) {
+				for (Display candidate : displayManager.getDisplays()) {
+					if (candidate.getDisplayId() == pickedDisplayId) {
+						display = candidate;
+						break;
+					}
+				}
+				if (display == null) {
+					Log.i(TAG, "Picked display " + pickedDisplayId + " is gone, going back to automatic");
+					setPickedExternalDisplayId(-1);
 				}
 			}
+			if (display == null) {
+				for (Display candidate : presentationDisplays) {
+					if (candidate.getDisplayId() != ownDisplayId && whyNotATv(candidate) == null) {
+						display = candidate;
+						break;
+					}
+				}
+			}
+			if (display == null) {
+				for (Display candidate : presentationDisplays) {
+					if (candidate.getDisplayId() != ownDisplayId && isUnidentifiedScreen(candidate)) {
+						display = candidate;
+						break;
+					}
+				}
+			}
+		} else if (externalDisplayWatched) {
+			// The picker can list screens and still do nothing, which looks like the glasses mirroring for no reason.
+			Log.i(TAG, "Not showing the game on a second display: needs the Vulkan backend and Graphics > External display set to Show the game");
 		}
 		describeDisplays(displayManager.getDisplays(), presentationDisplays, ownDisplayId, display);
 		if (externalDisplayPresentation != null && (display == null || !externalDisplayPresentation.isShowing() || externalDisplayPresentation.getDisplay().getDisplayId() != display.getDisplayId())) {
@@ -1115,6 +1154,16 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		return null;
 	}
 
+	// AR glasses on USB-C often report no EDID product info, so whyNotATv rejects them. They're still a screen the
+	// game can go on, unlike a built-in second screen or a virtual one.
+	private static boolean isUnidentifiedScreen(Display display) {
+		int type = getDisplayType(display);
+		if (type == DISPLAY_TYPE_INTERNAL || type == DISPLAY_TYPE_VIRTUAL) {
+			return false;
+		}
+		return "no product info".equals(whyNotATv(display));
+	}
+
 	// Devices that report presentation displays that aren't TVs. AYN's handhelds: the Thor's second screen, and
 	// one on the Odin 2 Max, which has no second screen (#23311). The setting is hidden on these.
 	private static boolean isExternalDisplayBlocked() {
@@ -1151,10 +1200,10 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			sb.append(": ");
 			if (d.getDisplayId() == ownDisplayId) {
 				sb.append("ours");
-			} else if (!presentation) {
-				sb.append("not a presentation display");
 			} else if (chosen != null && chosen.getDisplayId() == d.getDisplayId()) {
 				sb.append("game shown here");
+			} else if (!presentation) {
+				sb.append("not a presentation display");
 			} else {
 				String why = whyNotATv(d);
 				sb.append(why != null ? "skipped, " + why : "would get the game");
@@ -1176,6 +1225,69 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		if (presentation != null) {
 			presentation.dismiss();
 		}
+	}
+
+	// Lets the user say which screen the game goes on. The automatic pick rejects screens that don't identify
+	// themselves, which is most AR glasses, so this is how they get chosen.
+	private void showExternalDisplayPicker() {
+		// The picker below is the only way to a second screen on devices that hide the setting, so say up front
+		// why it can't work at all when it can't.
+		if (!"1".equals(NativeApp.queryConfig("externalDisplaySupported"))) {
+			Toast.makeText(this, "The game can only go to a second screen with the Vulkan backend.", Toast.LENGTH_LONG).show();
+			return;
+		}
+		DisplayManager displayManager = (DisplayManager)getSystemService(Context.DISPLAY_SERVICE);
+		int ownDisplayId = getWindowManager().getDefaultDisplay().getDisplayId();
+		int pickedDisplayId = getPickedExternalDisplayId();
+		int shownDisplayId = externalDisplayPresentation != null && externalDisplayPresentation.isShowing()
+			? externalDisplayPresentation.getDisplay().getDisplayId() : -1;
+
+		// Index 0 is automatic, with no display behind it.
+		List<String> items = new ArrayList<>();
+		List<Display> displays = new ArrayList<>();
+		items.add("Automatic");
+		displays.add(null);
+		for (Display d : displayManager.getDisplays()) {
+			if (d.getDisplayId() == ownDisplayId) {
+				continue;
+			}
+			DisplayMetrics metrics = new DisplayMetrics();
+			d.getRealMetrics(metrics);
+			StringBuilder label = new StringBuilder();
+			label.append('#').append(d.getDisplayId()).append(' ').append(d.getName());
+			label.append(' ').append(metrics.widthPixels).append('x').append(metrics.heightPixels);
+			if (d.getDisplayId() == shownDisplayId) {
+				label.append("  (game shown here)");
+			} else if (d.getDisplayId() == pickedDisplayId) {
+				label.append("  (picked)");
+			} else {
+				String why = whyNotATv(d);
+				label.append(why == null ? "  (automatic: available)" : "  (automatic: skipped, " + why + ')');
+			}
+			items.add(label.toString());
+			displays.add(d);
+		}
+
+		AlertDialog.Builder builder = new AlertDialog.Builder(this);
+		builder.setTitle("Second screen");
+		if (displays.size() <= 1) {
+			builder.setMessage("No second screen found. AR glasses or a monitor have to be connected as an extended display, not a mirror.");
+			builder.setPositiveButton("OK", null);
+		} else {
+			builder.setNegativeButton("Cancel", null);
+			builder.setItems(items.toArray(new String[0]), (dialog, which) -> {
+				Display picked = displays.get(which);
+				setPickedExternalDisplayId(picked != null ? picked.getDisplayId() : -1);
+				if (picked != null && !"1".equals(NativeApp.queryConfig("externalDisplayOutput"))) {
+					// Picking a screen here means showing the game on it, also after "Play on this screen" sent it
+					// back here. The native side applies it and asks for the update once that's done.
+					NativeApp.sendMessageFromJava("external_display_show_game", "");
+					return;
+				}
+				updateExternalDisplay();
+			});
+		}
+		builder.show();
 	}
 
 	// The render loop thread (EmuThread) is now spawned from the native side.
@@ -2163,6 +2275,9 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			return true;
 		} else if (command.equals("externalDisplay")) {
 			updateExternalDisplay();
+			return true;
+		} else if (command.equals("pickExternalDisplay")) {
+			showExternalDisplayPicker();
 			return true;
 		} else if (command.equals("immersive")) {
 			updateSystemUiVisibility();

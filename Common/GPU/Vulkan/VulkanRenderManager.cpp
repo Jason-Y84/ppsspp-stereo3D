@@ -601,6 +601,9 @@ VKRSwapchain *VulkanRenderManager::CreateExtraSwapchain(WindowSystem winsys, voi
 	return swapchain;
 }
 
+// FIFO, like the primary. MAILBOX and IMMEDIATE were tried here to stop this swapchain from pacing the
+// frame, but on the glasses the output then got no image at all: the game stayed on the primary, and the
+// glasses showed a mirror of it. Whatever paces the frame has to be dealt with elsewhere.
 bool VulkanRenderManager::InitExtraSwapchain(VKRSwapchain *swapchain, std::string *error) {
 	VkPhysicalDevice physicalDevice = vulkan_->GetCurrentPhysicalDevice();
 	VkSurfaceCapabilitiesKHR caps{};
@@ -691,7 +694,7 @@ bool VulkanRenderManager::InitExtraSwapchain(VKRSwapchain *swapchain, std::strin
 	}
 	swapchain->outOfDate = false;
 	swapchain->suboptimalFrames = 0;
-	INFO_LOG(Log::G3D, "Created an additional swapchain: %dx%d, %d images", extent.width, extent.height, (int)count);
+	INFO_LOG(Log::G3D, "Created an additional swapchain: %dx%d, %d images, %s", extent.width, extent.height, (int)count, VulkanPresentModeToString(info.presentMode));
 	return true;
 }
 

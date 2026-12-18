@@ -233,6 +233,11 @@ uint64_t ShaderManagerVulkan::UpdateUniforms(bool useBufferedRendering, bool pix
 		VRUpdateUniforms(&uniforms_->ub_base, &uniforms_->ub_vr, dirty);
 		// It rewrote the view and the VR block for this draw, so the base buffer is pushed again.
 		dirty |= DIRTY_VIEWMATRIX;
+	} else if (gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+		// The separation and convergence live in the base buffer, so push it when they change.
+		if (StereoUpdateUniforms(&uniforms_->ub_vr)) {
+			dirty |= DIRTY_BASE_UNIFORMS;
+		}
 	}
 	gstate_c.CleanUniforms();
 	return dirty;

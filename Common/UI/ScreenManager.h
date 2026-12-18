@@ -11,6 +11,7 @@
 #include "Common/Common.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/Input/InputState.h"
+#include "Common/Math/geom2d.h"
 #include "Common/System/System.h"
 #include "Common/UI/Screen.h"
 
@@ -46,6 +47,21 @@ public:
 	ScreenRenderFlags Render(std::function<void()> afterPreRender);
 	void resized();
 	void shutdown();
+
+	// Stereoscopic output draws the UI once per eye, each laid out for one eye's part of the output. The
+	// platform layer passes the part of the screen each eye gets (in dp, normally two halves of the game
+	// picture); 1 view is the normal full-screen case.
+	void SetUIStereoViews(int views, const Bounds &view0, const Bounds &view1) {
+		uiStereoViews_ = views;
+		uiViewBounds_[0] = view0;
+		uiViewBounds_[1] = view1;
+	}
+	int UIStereoViews() const { return uiStereoViews_; }
+	const Bounds &GetUIViewBounds(int view) const { return uiViewBounds_[view]; }
+	// Sets up the bounds, scissor and projection of one UI view. Draw the UI between this and EndUIView,
+	// which puts the full-output state back.
+	void BeginUIView(int view);
+	void EndUIView();
 
 	void deviceLost();
 	void deviceRestored(Draw::DrawContext *draw);
@@ -102,6 +118,8 @@ private:
 
 	UIContext *uiContext_ = nullptr;
 	Draw::DrawContext *draw_ = nullptr;
+	int uiStereoViews_ = 1;
+	Bounds uiViewBounds_[2];
 
 	const Screen *dialogFinished_ = nullptr;
 	DialogResult dialogResult_{};

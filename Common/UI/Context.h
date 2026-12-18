@@ -117,6 +117,9 @@ public:
 	// in dps, like dp_xres and dp_yres
 	void SetBounds(const Bounds &b) { bounds_ = b; }
 	const Bounds &GetBounds() const { return bounds_; }
+	// The part of the output, in pixels, that the UI currently draws into. Empty for the whole output,
+	// which is the normal case. Stereoscopic output draws the UI once per eye, into a half each.
+	void SetViewRect(const Bounds &rect);
 	// reserveHiddenNavBar keeps out of where the navigation bar comes back on a swipe, even while it's hidden.
 	Bounds GetLayoutBounds(ViewLayoutMode layoutMode, bool immersiveMode, bool reserveHiddenNavBar = false) const;
 	Draw::DrawContext *GetDrawContext() const { return draw_; }
@@ -141,6 +144,10 @@ public:
 private:
 	Draw::DrawContext *draw_ = nullptr;
 	Bounds bounds_;
+	Bounds viewRect_;
+	// The view rect covers this much of the output, so the UI squeezed into it scales its scissor too.
+	float viewScaleX_ = 1.0f;
+	float viewScaleY_ = 1.0f;
 
 	bool useOverrideScreenFrame_ = false;
 	Bounds overrideScreenFrame_;

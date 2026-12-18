@@ -77,6 +77,9 @@ void SetOverrideScreenFrame(const Bounds *bounds);
 void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, float origW, float origH, const FRect &frame, int rotation, DeviceOrientation outputOrientation);
 // On the primary output.
 void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, float origW, float origH, const FRect &frame, int rotation);
+// Where each eye's copy of the UI goes when the game is in stereo: the picture area of the output split
+// in two, in dp (pixels times the dp scale). Returns 2.
+int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, bool fullWidth, float dpScaleX, float dpScaleY, Bounds *views);
 
 namespace Draw {
 class Buffer;

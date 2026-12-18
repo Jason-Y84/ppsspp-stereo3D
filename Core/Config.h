@@ -434,8 +434,19 @@ public:
 
 	// Note that this is separate from VR stereo, though it'll share some code paths.
 	bool bStereoRendering;
+	// Per-eye horizontal separation in NDC (screen fraction).
+	float fStereoSeparation;
+	// Convergence plane as a fraction of the depth range. 0 is the near plane, 1 the far plane.
+	float fStereoConvergence;
+	bool bStereoSwapEyes;
+	// Lay the eyes out at full resolution in one frame (32:9 for side-by-side) rather than
+	// squeezing each into half a normal frame. AR glasses need this.
+	bool bStereoFullWidth;
 	// There can only be one, unlike regular post shaders.
 	std::string sStereoToMonoShader;
+	// Draw the menus and overlays once per eye too, instead of a single copy across the middle of the
+	// output, so they can be used with the glasses on.
+	bool bStereoUI;
 
 	bool bShaderChainRequires60FPS;
 	std::string sTextureShaderName;
