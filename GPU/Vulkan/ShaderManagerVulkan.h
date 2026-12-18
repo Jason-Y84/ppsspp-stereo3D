@@ -160,6 +160,8 @@ private:
 	uint64_t uboAlignment_;
 
 	Uniforms *uniforms_;
+	// The stereo numbers last pushed to the GPU, so an unchanged draw doesn't push them again.
+	UB_VS_VR lastPushedVr_{};
 	FShaderID lastFSID_;
 	VShaderID lastVSID_;
 };

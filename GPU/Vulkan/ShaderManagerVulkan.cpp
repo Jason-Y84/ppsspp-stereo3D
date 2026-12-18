@@ -21,6 +21,8 @@
 
 #include <cstddef>
 
+#include <cstring>
+
 #include "Common/LogReporting.h"
 #include "Common/Profiler/Profiler.h"
 #include "Common/GPU/thin3d.h"
@@ -235,18 +237,25 @@ uint64_t ShaderManagerVulkan::UpdateUniforms(bool useBufferedRendering, bool pix
 		// It rewrote the view and the VR block for this draw, so the base buffer is pushed again.
 		dirty |= DIRTY_VIEWMATRIX;
 	} else if (gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
-		// Push the base buffer for every draw. The separation and convergence are read from the settings
-		// each time, and a value changed in the pause menu has to reach the next draw: relying on the
-		// change detection alone means a change that didn't get pushed is also never pushed again, since
-		// the buffer already holds the new numbers.
+		// The separation and convergence are read from the settings every draw, so a value changed in
+		// the pause menu has to reach the next draw. The block is compared against the numbers that
+		// were last pushed to the GPU, not against the buffer's contents: a change that didn't get
+		// pushed would otherwise be lost, since the buffer already holds the new numbers.
+		// Pushing the base buffer for every draw costs a memcpy and a descriptor rebind per draw,
+		// which on a phone is a large part of what the frame spends submitting draws.
 		// A software transform draw takes the offset only when its pixel shader opted in: the HUD and
 		// the lighting some games draw in screen space share the very same vertex shader there.
 		const bool hwTransform = lastVSID_.Bit(VS_BIT_USE_HW_TRANSFORM);
 		const bool psWantsStereo = ShaderHunt::PsWantsStereo(lastFSID_.ToUint64());
 		const bool vsWantsStereo = ShaderHunt::VsWantsStereo(lastVSID_.ToUint64());
 		const bool psWantsFlat = ShaderHunt::PsWantsFlat(lastFSID_.ToUint64());
-		StereoUpdateUniforms(&uniforms_->ub_vr, lastVSID_.ToUint64(), lastFSID_.ToUint64(), hwTransform, psWantsStereo, vsWantsStereo, psWantsFlat);
-		dirty |= DIRTY_BASE_UNIFORMS;
+		UB_VS_VR vr{};
+		StereoUpdateUniforms(&vr, lastVSID_.ToUint64(), lastFSID_.ToUint64(), hwTransform, psWantsStereo, vsWantsStereo, psWantsFlat);
+		uniforms_->ub_vr = vr;
+		if ((dirty & DIRTY_BASE_UNIFORMS) || memcmp(&vr, &lastPushedVr_, sizeof(vr)) != 0) {
+			lastPushedVr_ = vr;
+			dirty |= DIRTY_BASE_UNIFORMS;
+		}
 	}
 	gstate_c.CleanUniforms();
 	return dirty;
