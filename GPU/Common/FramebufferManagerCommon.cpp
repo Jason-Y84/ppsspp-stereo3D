@@ -3396,6 +3396,11 @@ void FramebufferManagerCommon::NotifyRenderResized(const DisplayLayoutConfig &co
 	PSP_CoreParameter().renderHeight = h;
 	PSP_CoreParameter().renderScaleFactor = scaleFactor;
 
+	// The one number a report about the frame rate needs: each eye is rendered at this size, and in
+	// stereo it has to be one eye's share of the output, not the whole of it.
+	INFO_LOG(Log::G3D, "Render resolution: %dx%d at scale %d, output %dx%d, stereo %d", w, h, scaleFactor,
+		(int)pixelWidth_, (int)pixelHeight_, g_Config.bStereoRendering ? 1 : 0);
+
 	if (draw_ && UpdateRenderSize(msaaLevel)) {
 		draw_->StopThreads();
 		DestroyAllFBOs();

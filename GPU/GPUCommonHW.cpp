@@ -414,6 +414,10 @@ void GPUCommonHW::CheckConfigChanged(const DisplayLayoutConfig &config) {
 	if (g_Config.bStereoRendering != stereoRenderingFlags_) {
 		stereoRenderingFlags_ = g_Config.bStereoRendering;
 		configChanged_ = true;
+		// The automatic render resolution is measured from one eye's share of the output, and it is only
+		// worked out on a resize. Left as it was, each eye keeps the whole output's width and height,
+		// four times the pixels it can show, which is the difference between 60 and 30 fps.
+		renderResized_ = true;
 	}
 	if (configChanged_) {
 		ClearCacheNextFrame();
