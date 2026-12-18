@@ -75,7 +75,7 @@ namespace {
 
 // Increase when the stored keys change meaning (MetalPipelineKey, the shader IDs, the formats).
 constexpr uint32_t METAL_CACHE_MAGIC = 0x4C54534D;  // "MSTL"
-constexpr uint32_t METAL_CACHE_VERSION = 6;
+constexpr uint32_t METAL_CACHE_VERSION = 7;
 
 struct MetalCacheHeader {
 	uint32_t magic;
@@ -176,9 +176,9 @@ u32 GPU_Metal::CheckGPUFeatures() const {
 		features |= GPU_USE_16BIT_FORMATS;
 	}
 	if (g_Config.bStereoRendering) {
-		// Metal has no multiview, so the eyes go through separate passes. The flag is still the
-		// single-pass one: GetFramebufferLayers(), the VS_BIT_SIMPLE_STEREO shader key bit and
-		// PresentationCommon all key off it.
+		// One pass into two layers of an array texture, the eyes instances of a draw (SPIRV-Cross's
+		// multiview form). GetFramebufferLayers(), the VS_BIT_SIMPLE_STEREO shader key bit and
+		// PresentationCommon all key off the flag.
 		features |= GPU_USE_SINGLE_PASS_STEREO;
 		features |= GPU_USE_SIMPLE_STEREO_PERSPECTIVE;
 	}

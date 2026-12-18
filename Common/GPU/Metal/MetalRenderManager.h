@@ -54,6 +54,8 @@ enum {
 	METAL_VERTEX_BUFFER_INDEX1 = 17,
 	// Push constants (only compute shaders have them) go in a buffer of their own, set with setBytes.
 	METAL_PUSH_CONSTANT_INDEX = 15,
+	// The first view and the view count of a multiview shader (SPIRV-Cross's spvViewMask), set per pass.
+	METAL_VIEW_MASK_INDEX = 24,
 	METAL_MAX_TEXTURES = 8,
 	METAL_MAX_BUFFERS = 8,
 };
@@ -110,6 +112,8 @@ struct MetalRenderPassDesc {
 	double clearDepth = 0.0;
 	uint32_t clearStencil = 0;
 	bool depthMemoryless = false;
+	// Two for stereo, where the textures are arrays and every draw runs once per layer (an instance each).
+	int layers = 1;
 	const char *tag = nullptr;
 };
 
@@ -119,10 +123,13 @@ struct MetalRenderTargetFormat {
 	MTLPixelFormat depth = MTLPixelFormatInvalid;
 	MTLPixelFormat stencil = MTLPixelFormatInvalid;
 	int sampleCount = 1;
+	// Pipelines for a layered target use the multiview version of the vertex shader.
+	int layers = 1;
 
 	uint32_t Key() const {
-		// The sample count is 1, 2, 4 or 8, stored as its log2 in the top two bits.
-		return (uint32_t)color | ((uint32_t)depth << 10) | ((uint32_t)stencil << 20) | ((uint32_t)__builtin_ctz(sampleCount) << 30);
+		// The pixel formats we use are all below 512, and the sample count a power of two up to 8.
+		uint32_t samplesLog2 = sampleCount >= 8 ? 3 : sampleCount >= 4 ? 2 : sampleCount >= 2 ? 1 : 0;
+		return (uint32_t)color | ((uint32_t)depth << 9) | ((uint32_t)stencil << 18) | (samplesLog2 << 27) | ((uint32_t)(layers - 1) << 29);
 	}
 };
 
@@ -145,9 +152,14 @@ struct MetalTranslatedShader {
 	uint32_t bufferMask = 0;
 	// Fragment shaders: the shader reads the framebuffer (programmable blending).
 	bool readsFramebuffer = false;
+	// Fragment shaders: gl_ViewIndex, from the layer. Only a multiview vertex shader outputs that, so it's
+	// paired with one even for a target with a single layer.
+	bool readsViewIndex = false;
 };
 
-bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslatedShader *out, std::string *errorMessage);
+// Shaders that use gl_ViewIndex are translated for multiview (the view comes from the instance, see
+// METAL_VIEW_MASK_INDEX), and with multiview set, so is a vertex shader that doesn't, so it can draw to a layered target.
+bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslatedShader *out, std::string *errorMessage, bool multiview = false);
 id<MTLFunction> CreateMetalFunction(id<MTLDevice> device, const MetalTranslatedShader &shader, const char *tag, std::string *errorMessage);
 
 // Compiling MSL takes long (around 100ms the first time), so it's done off the emu thread, on a thread of its own.
@@ -255,6 +267,7 @@ struct MetalRecordedPass {
 	double clearDepth;
 	uint32_t clearStencil;
 	MTLStoreAction depthStore;
+	int layers;
 	bool usesDepth;  // Some draw tested or wrote depth or stencil.
 	bool depthMemoryless;
 	MetalSwapchain *swapchain;  // Renders to this instead of color.

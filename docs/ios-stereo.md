@@ -14,6 +14,30 @@ This is the plan for bringing the same picture to Metal. Nothing here changes th
 macOS keeps working stereo as long as it renders with Vulkan (MoltenVK); the two backends share only
 `GPU/Common`, and every change there has to keep the mono path intact.
 
+## Progress
+
+| | State | Where |
+|---|---|---|
+| M0 phone build, open questions | questions answered, `manual_generate_ipa.yml` builds | "What the code says" below |
+| M1 flag and uniforms | done | `GPU/Metal/GPU_Metal.mm:182`, `ShaderManagerMetal.mm:91-111` |
+| M2 two-layer framebuffers | done | `thin3d_metal.mm:1025-1068` (array textures), `:1293-1305` (sliced reads) |
+| M3 render pass layers | done, unverified on a device | `MetalRecordedPass::layers`, `renderTargetArrayLength`, view mask at `METAL_VIEW_MASK_INDEX` |
+| M4 the stereo picture | done, unverified on a device | no generator change needed, see below |
+| M5 hunt rules | not started | |
+| M6 depth and performance | not started | |
+
+M2 made the textures two-layer but the render passes still bind one slice per pass, so with the flag on
+a game draws to layer 0 only and presents the left eye twice. M3 is what the picture needs first.
+
+How M3 and M4 ended up working, in this copy of SPIRV-Cross: with `multiview` on it does not emit
+`[[amplification_id]]`. It keeps `gl_ViewIndex` in the vertex shader by smuggling the view index in the
+instance index (`spirv_msl.cpp:16046-16058`), writes it out as `render_target_array_index`, and reads it
+back in the fragment shader. So the host has to bind a two-word view mask at MSL buffer 24
+(`{ firstView, viewCount }`), set `renderTargetArrayLength = 2`, and draw one instance per layer - no
+`u_stereoEye` uniform and no generator change. `MetalPipeline::GetPSO` picks a vertex function
+translated with multiview whenever the target has more than one layer (or the fragment reads the view
+index), which is why every draw in a stereo pass writes both layers.
+
 ## Settle these before writing code
 
 Both need a Mac, and both decide the shape of a later milestone:
@@ -31,12 +55,14 @@ Both need a Mac, and both decide the shape of a later milestone:
 
 ### What the code says
 
-1. **No, `gl_ViewIndex` is a constant.** `TranslateVulkanGLSLToMSL` leaves `multiview` off
-   (`MetalRenderManager.mm:126-138`), and SPIRV-Cross then replaces the builtin with the constant 0
-   ("when not running under a multiview render pass, ViewIndex is 0", `spirv_msl.cpp:16009-16017`);
-   `[[amplification_id]]` needs `multiview && multiview_layered_rendering`. So the stereo vertex code
-   already in the generator always takes the `-1` branch, and M4 has to drive the eye from
-   `u_stereoEye` instead. This is also why M2's two-layer framebuffer shows the left eye.
+1. **No, `gl_ViewIndex` is not a constant in the shader.** `TranslateVulkanGLSLToMSL` leaves `multiview` off
+   (`MetalRenderManager.mm:126-138`), so SPIRV-Cross replaces the builtin with the constant 0 ("when not
+   running under a multiview render pass, ViewIndex is 0"). Turning it on does not produce
+   `[[amplification_id]]` in this copy: it puts the view index in the instance index instead
+   (`spirv_msl.cpp:16046-16058`) and the vertex shader writes `render_target_array_index` from it. The
+   generators therefore need no change, but the draws have to run once per layer and the view mask has to
+   be bound - see the M3/M4 note below. This is also why M2's two-layer framebuffer showed the left eye
+   only.
 2. **The scaled path doesn't blit.** `ReadbackDepthbuffer` reads the framebuffer directly only at its
    own size; a scaled read draws the depth-download shader into a temp framebuffer and copies that back
    unscaled (`DepthBufferCommon.cpp:190-249`), which is a path Metal already has. What is left to check

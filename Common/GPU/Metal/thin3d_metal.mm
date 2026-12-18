@@ -224,11 +224,35 @@ public:
 	MetalShaderModule(ShaderStage stage, std::string_view tag) : stage_(stage), tag_(tag) {}
 	ShaderStage GetStage() const override { return stage_; }
 
+	// For a layered (stereo) target, a vertex shader is translated again to pick the layer. Compiled when first needed.
+	id<MTLFunction> MultiviewFunction(id<MTLDevice> device);
+
 	id<MTLFunction> function;
 	MetalTranslatedShader info;
 	ShaderStage stage_;
 	std::string tag_;
+	std::string source;  // Vertex shaders only, for the multiview function.
+
+private:
+	id<MTLFunction> multiviewFunction_ = nil;
+	bool multiviewFailed_ = false;
 };
+
+id<MTLFunction> MetalShaderModule::MultiviewFunction(id<MTLDevice> device) {
+	if (multiviewFunction_ || multiviewFailed_ || stage_ != ShaderStage::Vertex) {
+		return multiviewFunction_;
+	}
+	MetalTranslatedShader multiview;
+	std::string errorMessage;
+	if (TranslateVulkanGLSLToMSL(stage_, source.c_str(), &multiview, &errorMessage, true)) {
+		multiviewFunction_ = CreateMetalFunction(device, multiview, (tag_ + "_multiview").c_str(), &errorMessage);
+	}
+	if (!multiviewFunction_) {
+		ERROR_LOG(Log::G3D, "Failed to create the multiview version of %s: %s", tag_.c_str(), errorMessage.c_str());
+		multiviewFailed_ = true;
+	}
+	return multiviewFunction_;
+}
 
 class MetalPipeline : public Pipeline {
 public:
@@ -271,6 +295,20 @@ MetalPipelineState *MetalPipeline::GetPSO(id<MTLDevice> device, const MetalRende
 	MTLRenderPipelineDescriptor *desc = [MTLRenderPipelineDescriptor new];
 	desc.label = [NSString stringWithUTF8String:tag.c_str()];
 	desc.vertexFunction = vs->function;
+	if (format.layers > 1 || (fs && fs->info.readsViewIndex)) {
+		desc.vertexFunction = vs->MultiviewFunction(device);
+		if (!desc.vertexFunction) {
+			psos[key] = nil;
+			return nil;
+		}
+		// Required when the vertex shader picks the layer.
+		switch (prim) {
+		case MTLPrimitiveTypePoint: desc.inputPrimitiveTopology = MTLPrimitiveTopologyClassPoint; break;
+		case MTLPrimitiveTypeLine:
+		case MTLPrimitiveTypeLineStrip: desc.inputPrimitiveTopology = MTLPrimitiveTopologyClassLine; break;
+		default: desc.inputPrimitiveTopology = MTLPrimitiveTopologyClassTriangle; break;
+		}
+	}
 	desc.fragmentFunction = fs ? fs->function : nil;
 	if (input) {
 		desc.vertexDescriptor = input->descriptor;
@@ -851,6 +889,9 @@ ShaderModule *MetalDrawContext::CreateShaderModule(ShaderStage stage, ShaderLang
 		module->Release();
 		return nullptr;
 	}
+	if (stage == ShaderStage::Vertex) {
+		module->source = std::move(source);
+	}
 	return module;
 }
 
@@ -1256,8 +1297,6 @@ void MetalDrawContext::BindFramebufferAsRenderTarget(Framebuffer *fbo, const Ren
 	} else {
 		MetalFramebuffer *fb = (MetalFramebuffer *)fbo;
 		MetalRenderPassDesc desc{};
-		// A stereo framebuffer's attachments are 2D arrays whose slice defaults to 0, so this draws
-		// the left eye only until the pass says how many layers to render.
 		desc.color = fb->color;
 		desc.depth = fb->depth;
 		desc.msaaColor = fb->msaaColor;
@@ -1268,6 +1307,7 @@ void MetalDrawContext::BindFramebufferAsRenderTarget(Framebuffer *fbo, const Ren
 		desc.clearColor = ClearColorFromRGBA(rp.clearColor);
 		desc.clearDepth = rp.clearDepth;
 		desc.clearStencil = rp.clearStencil;
+		desc.layers = fb->Layers();
 		desc.tag = tag;
 		rm_->BindRenderPass(desc);
 	}

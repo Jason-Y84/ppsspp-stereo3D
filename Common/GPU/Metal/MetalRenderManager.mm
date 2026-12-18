@@ -106,7 +106,7 @@ const char *MetalPixelFormatToString(MTLPixelFormat fmt) {
 	}
 }
 
-bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslatedShader *out, std::string *errorMessage) {
+bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslatedShader *out, std::string *errorMessage, bool multiview) {
 	VkShaderStageFlagBits vkStage;
 	spv::ExecutionModel model;
 	switch (stage) {
@@ -135,6 +135,10 @@ bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslat
 		// Point size is only written for point primitives, which we don't draw (they're expanded to quads).
 		options.enable_point_size_builtin = false;
 		options.use_framebuffer_fetch_subpasses = true;
+		// Metal has no multiview. SPIRV-Cross makes each view an instance, which the vertex shader sends to
+		// its layer, and the fragment shader reads the layer back as the view index.
+		options.multiview = multiview || strstr(glsl, "gl_ViewIndex") != nullptr;
+		options.view_mask_buffer_index = METAL_VIEW_MASK_INDEX;
 		msl.set_msl_options(options);
 
 		spirv_cross::CompilerGLSL::Options common = msl.get_common_options();
@@ -195,6 +199,7 @@ bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslat
 			msl.add_msl_resource_binding(binding);
 		}
 		out->readsFramebuffer = !resources.subpass_inputs.empty();
+		out->readsViewIndex = options.multiview && stage == ShaderStage::Fragment;
 
 		out->msl = msl.compile();
 		out->entryPoint = msl.get_cleansed_entry_point_name("main", model);
@@ -556,6 +561,7 @@ void MetalRenderManager::BindBackbufferPass(MetalSwapchain *swapchain, MTLLoadAc
 	curFormat_.depth = swapchain->depth ? MTLPixelFormatDepth32Float_Stencil8 : MTLPixelFormatInvalid;
 	curFormat_.stencil = curFormat_.depth;
 	curFormat_.sampleCount = 1;
+	curFormat_.layers = 1;
 	passWidth_ = swapchain->width;
 	passHeight_ = swapchain->height;
 }
@@ -583,6 +589,7 @@ void MetalRenderManager::BindRenderPass(const MetalRenderPassDesc &desc) {
 	curFormat_.stencil = (curFormat_.depth == MTLPixelFormatDepth32Float_Stencil8) ? curFormat_.depth : MTLPixelFormatInvalid;
 	id<MTLTexture> msaaTex = desc.msaaColor ? desc.msaaColor : desc.msaaDepth;
 	curFormat_.sampleCount = msaaTex ? (int)msaaTex.sampleCount : 1;
+	curFormat_.layers = desc.layers;
 }
 
 void MetalRenderManager::UnbindRenderPass() {
@@ -632,6 +639,7 @@ void MetalRenderManager::StartRenderPass() {
 	rp.clearStencil = pass_.clearStencil;
 	rp.depthMemoryless = pass_.depthMemoryless;
 	rp.depthStore = MTLStoreActionStore;
+	rp.layers = passSwapchain_ ? 1 : pass_.layers;
 	rp.usesDepth = false;
 	if (pass_.tag) {
 		rp.tag = pass_.tag;
@@ -1227,6 +1235,9 @@ void MetalRenderManager::ReplayPass(const MetalCommandChunk &chunk, MetalStep &s
 		return;
 	}
 	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	if (pass.layers > 1) {
+		rp.renderTargetArrayLength = pass.layers;
+	}
 	if (color) {
 		id<MTLTexture> msaaColor = (__bridge id<MTLTexture>)pass.msaaColor;
 		rp.colorAttachments[0].loadAction = pass.colorLoad;
@@ -1292,6 +1303,11 @@ void MetalRenderManager::ReplayPass(const MetalCommandChunk &chunk, MetalStep &s
 	if (!pass.tag.empty()) {
 		enc.label = [NSString stringWithUTF8String:pass.tag.c_str()];
 	}
+	// For multiview shaders: views from 0, one per layer. Each draw is an instance per view.
+	const uint32_t viewMask[2] = { 0, (uint32_t)pass.layers };
+	[enc setVertexBytes:viewMask length:sizeof(viewMask) atIndex:METAL_VIEW_MASK_INDEX];
+	[enc setFragmentBytes:viewMask length:sizeof(viewMask) atIndex:METAL_VIEW_MASK_INDEX];
+	const NSUInteger instances = pass.layers;
 
 	const std::vector<MetalCommand> &commands = chunk.commands;
 	// Draws with a pipeline that failed to compile are dropped.
@@ -1323,10 +1339,10 @@ void MetalRenderManager::ReplayPass(const MetalCommandChunk &chunk, MetalStep &s
 			case MetalCmd::FRAGMENT_BUFFER_OFFSET: [enc setFragmentBufferOffset:c.bind.offset atIndex:c.index]; break;
 			case MetalCmd::FRAGMENT_TEXTURE: [enc setFragmentTexture:(__bridge id<MTLTexture>)c.bind.obj atIndex:c.index]; break;
 			case MetalCmd::FRAGMENT_SAMPLER: [enc setFragmentSamplerState:(__bridge id<MTLSamplerState>)c.bind.obj atIndex:c.index]; break;
-			case MetalCmd::DRAW: if (pipelineOK) [enc drawPrimitives:(MTLPrimitiveType)c.prim vertexStart:c.draw.start vertexCount:c.draw.count]; break;
+			case MetalCmd::DRAW: if (pipelineOK) [enc drawPrimitives:(MTLPrimitiveType)c.prim vertexStart:c.draw.start vertexCount:c.draw.count instanceCount:instances]; break;
 			case MetalCmd::DRAW_INDEXED:
 				if (pipelineOK) [enc drawIndexedPrimitives:(MTLPrimitiveType)c.prim indexCount:c.drawIndexed.count indexType:MTLIndexTypeUInt16
-					indexBuffer:(__bridge id<MTLBuffer>)c.drawIndexed.buffer indexBufferOffset:c.drawIndexed.offset];
+					indexBuffer:(__bridge id<MTLBuffer>)c.drawIndexed.buffer indexBufferOffset:c.drawIndexed.offset instanceCount:instances];
 				break;
 			default:
 				break;
