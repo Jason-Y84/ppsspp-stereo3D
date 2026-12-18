@@ -19,6 +19,7 @@
 
 // Objective-C++ only.
 
+#include <cstddef>
 #include <cstdio>
 #include <string>
 
@@ -99,8 +100,9 @@ public:
 
 	// Returns the dirty uniform flags.
 	uint64_t UpdateUniforms(bool useBufferedRendering, bool pixelMapped);
-	const UB_VS_FS_Base &BaseUniforms() const { return ub_base_; }
+	const UB_VS_FS_Base &BaseUniforms() const { return uniforms_.base; }
 	const UB_VS_Lights &LightUniforms() const { return ub_lights_; }
+	static uint32_t BaseUniformsSize();
 
 private:
 	void Clear();
@@ -110,7 +112,13 @@ private:
 	DenseHashMap<FShaderID, MetalFragmentShader *> fsCache_;
 	char *codeBuffer_;
 
-	UB_VS_FS_Base ub_base_{};
+	// The stereo block follows the base one in memory, so one push carries both.
+	struct Uniforms {
+		UB_VS_FS_Base base{};
+		UB_VS_VR vr{};
+	};
+	static_assert(offsetof(Uniforms, vr) == sizeof(UB_VS_FS_Base));
+	Uniforms uniforms_;
 	UB_VS_Lights ub_lights_{};
 
 	VShaderID lastVSID_;

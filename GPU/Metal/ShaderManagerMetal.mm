@@ -22,8 +22,10 @@
 #include "Common/Profiler/Profiler.h"
 #include "Common/StringUtils.h"
 #include "Common/GPU/thin3d.h"
+#include "Core/Config.h"
 #include "GPU/GPUState.h"
 #include "GPU/Common/DrawEngineCommon.h"
+#include "GPU/Common/ShaderHunt.h"
 #include "GPU/Metal/ShaderManagerMetal.h"
 
 static constexpr size_t CODE_BUFFER_SIZE = 32768;
@@ -85,14 +87,31 @@ void ShaderManagerMetal::ClearShaders() {
 	gstate_c.Dirty(DIRTY_ALL_UNIFORMS | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 }
 
+uint32_t ShaderManagerMetal::BaseUniformsSize() {
+	return gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO) ? (uint32_t)(sizeof(UB_VS_FS_Base) + sizeof(UB_VS_VR)) : (uint32_t)sizeof(UB_VS_FS_Base);
+}
+
 uint64_t ShaderManagerMetal::UpdateUniforms(bool useBufferedRendering, bool pixelMapped) {
 	DirtyDepalForDraw(pixelMapped);
 	uint64_t dirty = gstate_c.GetDirtyUniforms();
 	if (dirty != 0) {
 		if (dirty & DIRTY_BASE_UNIFORMS)
-			BaseUpdateUniforms(&ub_base_, dirty, useBufferedRendering, pixelMapped);
+			BaseUpdateUniforms(&uniforms_.base, dirty, useBufferedRendering, pixelMapped);
 		if (dirty & DIRTY_LIGHT_UNIFORMS)
 			LightUpdateUniforms(&ub_lights_, dirty);
+	}
+	if (gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+		// Pushed for every draw: the separation and convergence are read from the settings each time, so a
+		// value changed in the pause menu reaches the next draw. A software transform draw takes the
+		// offset only when its pixel shader opted in, since it shares its vertex shader with the HUD.
+		const bool hwTransform = lastVSID_.Bit(VS_BIT_USE_HW_TRANSFORM);
+		const bool psWantsStereo = ShaderHunt::PsWantsStereo(lastFSID_.ToUint64());
+		const bool vsWantsStereo = ShaderHunt::VsWantsStereo(lastVSID_.ToUint64());
+		const bool psWantsFlat = ShaderHunt::PsWantsFlat(lastFSID_.ToUint64());
+		if (StereoUpdateUniforms(&uniforms_.vr, lastVSID_.ToUint64(), lastFSID_.ToUint64(), hwTransform, psWantsStereo, vsWantsStereo, psWantsFlat)) {
+			INFO_LOG(Log::G3D, "Stereo: separation %.4f, convergence %.1f", g_Config.fStereoSeparation, g_Config.fStereoConvergence);
+		}
+		dirty |= DIRTY_BASE_UNIFORMS;
 	}
 	gstate_c.CleanUniforms();
 	return dirty;

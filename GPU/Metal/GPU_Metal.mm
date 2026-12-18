@@ -175,6 +175,13 @@ u32 GPU_Metal::CheckGPUFeatures() const {
 	if ((fmt4444 & Draw::FMT_TEXTURE) && (fmt565 & Draw::FMT_TEXTURE) && (fmt1555 & Draw::FMT_TEXTURE)) {
 		features |= GPU_USE_16BIT_FORMATS;
 	}
+	if (g_Config.bStereoRendering) {
+		// Metal has no multiview, so the eyes go through separate passes. The flag is still the
+		// single-pass one: GetFramebufferLayers(), the VS_BIT_SIMPLE_STEREO shader key bit and
+		// PresentationCommon all key off it.
+		features |= GPU_USE_SINGLE_PASS_STEREO;
+		features |= GPU_USE_SIMPLE_STEREO_PERSPECTIVE;
+	}
 	return CheckGPUFeaturesLate(features);
 }
 

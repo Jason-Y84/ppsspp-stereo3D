@@ -606,7 +606,7 @@ static inline void BindTexture(MetalRenderManager *rm, __unsafe_unretained id<MT
 void DrawEngineMetal::BindResources(const Pipeline *pipeline, bool pixelMapped) {
 	uint64_t dirty = shaderManager_->UpdateUniforms(framebufferManager_->UseBufferedRendering(), pixelMapped);
 	if ((dirty & DIRTY_BASE_UNIFORMS) || !baseUBO_.buffer || uboFrame_ != rm_->FrameNumber()) {
-		baseUBO_ = rm_->Push().Push(&shaderManager_->BaseUniforms(), sizeof(UB_VS_FS_Base), 256);
+		baseUBO_ = rm_->Push().Push(&shaderManager_->BaseUniforms(), ShaderManagerMetal::BaseUniformsSize(), 256);
 	}
 	if ((dirty & DIRTY_LIGHT_UNIFORMS) || !lightUBO_.buffer || uboFrame_ != rm_->FrameNumber()) {
 		lightUBO_ = rm_->Push().Push(&shaderManager_->LightUniforms(), sizeof(UB_VS_Lights), 256);
