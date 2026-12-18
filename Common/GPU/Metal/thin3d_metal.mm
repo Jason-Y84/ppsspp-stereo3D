@@ -365,7 +365,7 @@ public:
 	MetalFramebuffer(MetalRenderManager *rm, const FramebufferDesc &desc) : rm_(rm), tag_(desc.tag ? desc.tag : "") {
 		width_ = desc.width;
 		height_ = desc.height;
-		layers_ = 1;
+		layers_ = desc.numLayers;
 		multiSampleLevel_ = desc.multiSampleLevel;
 		hasDepthStencil_ = desc.z_stencil;
 	}
@@ -1022,11 +1022,18 @@ void MetalDrawContext::UpdateTextureRegions(Texture *texture, int level, const T
 }
 
 Framebuffer *MetalDrawContext::CreateFramebuffer(const FramebufferDesc &desc) {
-	_dbg_assert_(desc.numLayers == 1);
+	_dbg_assert_(desc.numLayers == 1 || desc.numLayers == 2);
+	const bool layered = desc.numLayers > 1;
 	MetalFramebuffer *fb = new MetalFramebuffer(rm_, desc);
 	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:desc.width height:desc.height mipmapped:NO];
 	td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
 	td.storageMode = MTLStorageModePrivate;
+	if (layered) {
+		// Stereo puts the eyes on separate layers of one array texture, like the Vulkan backend's
+		// two-layer images. The passes still draw to layer 0 for now.
+		td.textureType = MTLTextureType2DArray;
+		td.arrayLength = desc.numLayers;
+	}
 	fb->color = [device_ newTextureWithDescriptor:td];
 	if (!fb->color) {
 		fb->Release();
@@ -1036,6 +1043,10 @@ Framebuffer *MetalDrawContext::CreateFramebuffer(const FramebufferDesc &desc) {
 		MTLTextureDescriptor *dd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float_Stencil8 width:desc.width height:desc.height mipmapped:NO];
 		dd.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead | MTLTextureUsagePixelFormatView;
 		dd.storageMode = MTLStorageModePrivate;
+		if (layered) {
+			dd.textureType = MTLTextureType2DArray;
+			dd.arrayLength = desc.numLayers;
+		}
 		fb->depth = [device_ newTextureWithDescriptor:dd];
 		if (!fb->depth) {
 			fb->Release();
@@ -1044,7 +1055,7 @@ Framebuffer *MetalDrawContext::CreateFramebuffer(const FramebufferDesc &desc) {
 	}
 	if (desc.multiSampleLevel > 0) {
 		// Read by the shared code's sample copies (BindFramebufferSamplesAsTexture), so not memoryless.
-		td.textureType = MTLTextureType2DMultisample;
+		td.textureType = layered ? MTLTextureType2DMultisampleArray : MTLTextureType2DMultisample;
 		td.sampleCount = 1 << desc.multiSampleLevel;
 		fb->msaaColor = [device_ newTextureWithDescriptor:td];
 		if (!fb->msaaColor) {
@@ -1053,7 +1064,8 @@ Framebuffer *MetalDrawContext::CreateFramebuffer(const FramebufferDesc &desc) {
 		}
 		if (desc.z_stencil) {
 			MTLTextureDescriptor *dd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float_Stencil8 width:desc.width height:desc.height mipmapped:NO];
-			dd.textureType = MTLTextureType2DMultisample;
+			dd.textureType = td.textureType;
+			dd.arrayLength = desc.numLayers;
 			dd.sampleCount = td.sampleCount;
 			dd.usage = MTLTextureUsageRenderTarget;
 			dd.storageMode = MTLStorageModePrivate;
@@ -1244,6 +1256,8 @@ void MetalDrawContext::BindFramebufferAsRenderTarget(Framebuffer *fbo, const Ren
 	} else {
 		MetalFramebuffer *fb = (MetalFramebuffer *)fbo;
 		MetalRenderPassDesc desc{};
+		// A stereo framebuffer's attachments are 2D arrays whose slice defaults to 0, so this draws
+		// the left eye only until the pass says how many layers to render.
 		desc.color = fb->color;
 		desc.depth = fb->depth;
 		desc.msaaColor = fb->msaaColor;
@@ -1274,6 +1288,11 @@ void MetalDrawContext::BindFramebufferAsTexture(Framebuffer *fbo, int binding, A
 	case Aspect::STENCIL_BIT: tex = fb->StencilView(); break;
 	default: break;
 	}
+	// A stereo framebuffer is an array; the caller gets one layer of it unless it wants them all.
+	// All the layers stay an array, and the shader that reads them declares an array sampler.
+	if (tex && layer != ALL_LAYERS) {
+		tex = rm_->SliceView(tex, layer);
+	}
 	boundTextures_[binding] = tex ? tex : nullTexture_;
 	boundThin3DTextures_[binding] = nullptr;
 }
@@ -1282,7 +1301,11 @@ void MetalDrawContext::BindFramebufferSamplesAsTexture(Framebuffer *fbo, int bin
 	_dbg_assert_(binding < (int)MAX_TEXTURE_SLOTS);
 	_dbg_assert_(fbo && !fbo->IsSwapchain());
 	MetalFramebuffer *fb = (MetalFramebuffer *)fbo;
-	boundTextures_[binding] = fb->msaaColor ? fb->msaaColor : fb->color;
+	id<MTLTexture> tex = fb->msaaColor ? fb->msaaColor : fb->color;
+	if (layer != ALL_LAYERS) {
+		tex = rm_->SliceView(tex, layer);
+	}
+	boundTextures_[binding] = tex ? tex : nullTexture_;
 	boundThin3DTextures_[binding] = nullptr;
 }
 
@@ -1460,6 +1483,10 @@ bool MetalDrawContext::ApplyState() {
 			id<MTLTexture> tex = boundTextures_[i];
 			if (info.arrayTextureMask & (1 << index)) {
 				tex = rm_->ArrayView(tex);
+			} else {
+				// A stereo framebuffer's layers, bound whole, are still an array. The shader reads
+				// plain 2D textures, so give it the first layer, like the Vulkan backend effectively does.
+				tex = rm_->SliceView(tex, 0);
 			}
 			rm_->SetFragmentTexture(tex, index);
 			rm_->SetFragmentSampler(boundSamplers_[i], index);

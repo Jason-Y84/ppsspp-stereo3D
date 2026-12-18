@@ -507,6 +507,10 @@ void MetalRenderManager::Present(bool vsync) {
 		DeferRelease(iter.second);
 	}
 	arrayViews_.clear();
+	for (auto &iter : sliceViews_) {
+		DeferRelease(iter.second);
+	}
+	sliceViews_.clear();
 
 	lastStats_ = stats_;
 	stats_ = {};
@@ -1380,6 +1384,20 @@ id<MTLTexture> MetalRenderManager::ArrayView(id<MTLTexture> texture) {
 	if (!view) {
 		const MTLTextureType type = texture.textureType == MTLTextureType2DMultisample ? MTLTextureType2DMultisampleArray : MTLTextureType2DArray;
 		view = [texture newTextureViewWithPixelFormat:texture.pixelFormat textureType:type levels:NSMakeRange(0, texture.mipmapLevelCount) slices:NSMakeRange(0, 1)];
+	}
+	return view;
+}
+
+id<MTLTexture> MetalRenderManager::SliceView(id<MTLTexture> texture, int layer) {
+	if (!texture || (texture.textureType != MTLTextureType2DArray && texture.textureType != MTLTextureType2DMultisampleArray)) {
+		return texture;
+	}
+	_dbg_assert_(layer >= 0 && layer < (int)texture.arrayLength);
+	const uint64_t key = ((uint64_t)(uintptr_t)(__bridge void *)texture << 2) | (uint32_t)layer;
+	__strong id<MTLTexture> &view = sliceViews_[key];
+	if (!view) {
+		const MTLTextureType type = texture.textureType == MTLTextureType2DArray ? MTLTextureType2D : MTLTextureType2DMultisample;
+		view = [texture newTextureViewWithPixelFormat:texture.pixelFormat textureType:type levels:NSMakeRange(0, texture.mipmapLevelCount) slices:NSMakeRange((NSUInteger)layer, 1)];
 	}
 	return view;
 }

@@ -464,6 +464,9 @@ public:
 
 	// A 2D array view of the texture, for shaders that declare array samplers. Cached for the frame.
 	id<MTLTexture> ArrayView(id<MTLTexture> texture);
+	// One layer of a 2D array texture as a plain 2D texture, for shaders that don't declare arrays.
+	// Cached for the frame.
+	id<MTLTexture> SliceView(id<MTLTexture> texture, int layer);
 
 private:
 	void StartRenderPass();
@@ -516,6 +519,8 @@ private:
 	// A view retains its texture, so they can't be cached on the texture itself (that's a retain cycle).
 	// They go to the frame's delete list at the end of each frame.
 	std::unordered_map<void *, id<MTLTexture>> arrayViews_;
+	// Keyed by the texture pointer and the layer.
+	std::unordered_map<uint64_t, id<MTLTexture>> sliceViews_;
 	std::vector<MetalSwapchain *> swapchains_;
 	MetalSwapchain *backbuffer_ = nullptr;
 
