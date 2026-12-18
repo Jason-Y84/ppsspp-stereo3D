@@ -212,6 +212,7 @@ protected:
 	Draw::ShaderModule *CompileShaderModule(ShaderStage stage, ShaderLanguage lang, const std::string &src, std::string *errorString) const;
 	Draw::Pipeline *CreatePipeline(std::vector<Draw::ShaderModule *> shaders, bool postShader, const UniformBufferDesc *uniformDesc, bool alphaBlend = false) const;
 	bool UseVRStereoSource() const;
+	bool StereoSourcePair() const;
 #ifdef __LIBRETRO__
 	void CopyToLibretroVR();
 	float vrUV_[4][2]{};

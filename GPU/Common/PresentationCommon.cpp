@@ -775,13 +775,19 @@ void PresentationCommon::SourceFramebuffer(Draw::Framebuffer *fb, int bufferWidt
 	srcHeight_ = bufferHeight;
 }
 
+// Whether the source holds both eyes. The game renders a single layer until its feature flags catch up
+// with the setting, and a stereo layout of that one layer would put the same picture in both halves.
+bool PresentationCommon::StereoSourcePair() const {
+	return !srcTexture_ && srcFramebuffer_ && srcFramebuffer_->Layers() > 1;
+}
+
 bool PresentationCommon::UseVRStereoSource() const {
 #ifdef __LIBRETRO__
 	if (lang_ == GLSL_VULKAN && Libretro::VRActive()) {
 		return true;
 	}
 #endif
-	return texColorStereo_ && !srcTexture_ && srcFramebuffer_ && srcFramebuffer_->Layers() > 1;
+	return texColorStereo_ && StereoSourcePair();
 }
 
 // Return value is if stereo binding succeeded.
@@ -838,7 +844,10 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	}
 
 	bool useNearest = flags & OutputFlags::NEAREST;
-	bool useStereo = WantStereoPresentation() && stereoPipeline_ != nullptr;  // TODO: Also check that the backend has support for it.
+	// A stereo layout needs both eyes in the frame being presented, not only the setting: laid out as a
+	// pair, a one-layer framebuffer shows one eye twice, and the vertices below are pre-rotated for the
+	// stereo shader, which the plain blit would then rotate a second time.
+	bool useStereo = WantStereoPresentation() && stereoPipeline_ != nullptr && StereoSourcePair();  // TODO: Also check that the backend has support for it.
 	// Post shaders output one layer, which would show the left eye's view to both.
 	const bool vrStereo = UseVRStereoSource();
 
@@ -1262,7 +1271,7 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 	vrPresentationMode_ = -1;
 #endif
 	bool useNearest = outputFlags_ & OutputFlags::NEAREST;
-	bool useStereo = WantStereoPresentation() && stereoPipeline_ != nullptr;  // TODO: Also check that the backend has support for it.
+	bool useStereo = WantStereoPresentation() && stereoPipeline_ != nullptr && StereoSourcePair();  // TODO: Also check that the backend has support for it.
 	const bool vrStereo = UseVRStereoSource();
 
 	const bool usePostShader = usePostShader_ && !useStereo && !vrStereo && !(outputFlags_ & (OutputFlags::RB_SWIZZLE | OutputFlags::NO_POST_SHADER));
@@ -1297,12 +1306,9 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 	Draw::Pipeline *pipeline = (outputFlags_ & OutputFlags::RB_SWIZZLE) ? texColorRBSwizzle_ : texColor_;
 
 	if (useStereo) {
+		// StereoSourcePair() above means there are two layers to bind.
 		draw_->BindPipeline(stereoPipeline_);
-		if (!BindSource(0, true)) {
-			// Fall back
-			draw_->BindPipeline(texColor_);
-			useStereo = false;  // Otherwise we end up uploading the wrong uniforms
-		}
+		BindSource(0, true);
 	} else if (vrStereo) {
 		draw_->BindPipeline(texColorStereo_);
 		BindSource(0, true);
