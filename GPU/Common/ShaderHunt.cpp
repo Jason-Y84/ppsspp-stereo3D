@@ -134,6 +134,16 @@ static int walkSkipLogsLeft = 0;
 static void BuildLabel();
 static uint64_t IdValue(const std::string &id);
 
+// Each of these reads its list once; the queries below run for every draw, so they only ask whether it
+// has been read yet rather than building the file's path.
+static void LoadGates();
+static void LoadPsStereoIds();
+static void LoadVsStereoIds();
+static void LoadPsFlatIds();
+static void LoadFlatSigs();
+static void LoadStereoSigs();
+static void LoadDepthSigs();
+
 uint32_t DrawStateSignature() {
 	uint32_t sig = 0;
 	sig |= (uint32_t)gstate.getBlendEq();
@@ -255,7 +265,7 @@ static bool EraseId(std::vector<uint64_t> *list, uint64_t value) {
 }
 
 bool GateVs(uint64_t vsId) {
-	LoadIds(GatesPath(), &gatesLoaded, &gates, "gated vertex shaders");
+	LoadGates();
 	// The saved keys leave out the bits that describe the host GPU, so a rule recorded on one device
 	// applies on another one with different capabilities.
 	const uint64_t key = PortableVSKey(vsId);
@@ -273,12 +283,12 @@ bool GateVs(uint64_t vsId) {
 }
 
 bool PsWantsStereo(uint64_t fsId) {
-	LoadIds(PsStereoPath(), &psStereoLoaded, &psStereo, "pixel shaders wanting the stereo offset");
+	LoadPsStereoIds();
 	return std::find(psStereo.begin(), psStereo.end(), PortableFSKey(fsId)) != psStereo.end();
 }
 
 bool VsWantsStereo(uint64_t vsId) {
-	LoadIds(VsStereoPath(), &vsStereoLoaded, &vsStereo, "vertex shaders forced into the stereo offset");
+	LoadVsStereoIds();
 	return std::find(vsStereo.begin(), vsStereo.end(), PortableVSKey(vsId)) != vsStereo.end();
 }
 
@@ -306,7 +316,7 @@ static void ToggleWholeVsStereo() {
 }
 
 bool PsWantsFlat(uint64_t fsId) {
-	LoadIds(PsFlatPath(), &psFlatLoaded, &psFlat, "pixel shaders kept out of the stereo offset");
+	LoadPsFlatIds();
 	return std::find(psFlat.begin(), psFlat.end(), PortableFSKey(fsId)) != psFlat.end();
 }
 
@@ -355,15 +365,52 @@ static void SavePsSig(const Path &path, const std::vector<PsSigEntry> &list) {
 
 // The walk's selection: one draw of the same pixel shader, told apart by the state it is drawn with.
 static void LoadFlatSigs() {
+	if (psSigLoaded) {
+		return;
+	}
 	LoadPsSig(PsSigPath(), &psSigLoaded, &psSig, "kept flat");
 }
 
 static void LoadStereoSigs() {
+	if (psSigStereoLoaded) {
+		return;
+	}
 	LoadPsSig(PsSigStereoPath(), &psSigStereoLoaded, &psSigStereo, "forced into the stereo offset");
 }
 
 static void LoadDepthSigs() {
+	if (psSigDepthLoaded) {
+		return;
+	}
 	LoadPsSig(PsSigDepthPath(), &psSigDepthLoaded, &psSigDepth, "following the depth");
+}
+
+static void LoadGates() {
+	if (gatesLoaded) {
+		return;
+	}
+	LoadIds(GatesPath(), &gatesLoaded, &gates, "gated vertex shaders");
+}
+
+static void LoadPsStereoIds() {
+	if (psStereoLoaded) {
+		return;
+	}
+	LoadIds(PsStereoPath(), &psStereoLoaded, &psStereo, "pixel shaders wanting the stereo offset");
+}
+
+static void LoadVsStereoIds() {
+	if (vsStereoLoaded) {
+		return;
+	}
+	LoadIds(VsStereoPath(), &vsStereoLoaded, &vsStereo, "vertex shaders forced into the stereo offset");
+}
+
+static void LoadPsFlatIds() {
+	if (psFlatLoaded) {
+		return;
+	}
+	LoadIds(PsFlatPath(), &psFlatLoaded, &psFlat, "pixel shaders kept out of the stereo offset");
 }
 
 void BeginFrame() {
