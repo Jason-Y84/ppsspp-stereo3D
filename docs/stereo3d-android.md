@@ -104,6 +104,8 @@ vec4 outPos = mul(u_proj, viewPos);
   `postEyeFramebuffers_`，最后两次 1:1 blit 摆进左右（或上下）两半；只在半屏内部合成的 shader
   （RedBlue 这类）和 `usePreviousFrame` 的链仍整体跳过，因为前者要在一次 fragment 里混合两眼、
   后者要两只眼各一套历史帧。
+- 后处理滤镜的 UI 门槛（`DisplayLayoutScreen.cpp` 的 `postShadersAvailable`）：原来立体一开整行禁用，
+  现在只在合成型 shader 或"跳过缓冲效果"时禁用，否则用户没法在立体下加滤镜。
 - 后端：只有 Vulkan 的 `multiViewSupported` 为 true；GLES/Metal 为 false。
 
 ## 4. 差距分析

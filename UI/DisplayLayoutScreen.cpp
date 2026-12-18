@@ -47,6 +47,7 @@
 #include "Core/System.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
+#include "GPU/Common/PresentationCommon.h"
 #include "GPU/Common/Overlay.h"
 #include "GPU/Common/PresentationCommon.h"
 
@@ -431,6 +432,12 @@ void DisplayLayoutScreen::CreateViews() {
 		return g_Config.bStereoRendering && multiViewSupported;
 	};
 
+	// The chain runs once per eye with a split stereo output, so it's only off for the stereo shaders that
+	// combine the eyes into one picture (anaglyph), which mix them inside a single fragment.
+	auto postShadersAvailable = [=]() -> bool {
+		return !g_Config.bSkipBufferEffects && (!enableStereo() || GetStereoOutputLayout() != StereoOutputLayout::None);
+	};
+
 	leftColumn->Add(new ItemHeader(gr->T("Postprocessing shaders")));
 
 	std::set<std::string> alreadyAddedShader;
@@ -472,7 +479,7 @@ void DisplayLayoutScreen::CreateViews() {
 			screenManager()->push(procScreen);
 		});
 		postProcChoice_->SetEnabledFunc([=] {
-			return !g_Config.bSkipBufferEffects && !enableStereo();
+			return postShadersAvailable();
 		});
 
 		if (i < g_Config.vPostShaderNames.size()) {
@@ -575,7 +582,7 @@ void DisplayLayoutScreen::CreateViews() {
 						settingValue->SetLiveUpdate(true);
 						settingValue->SetHasDropShadow(false);
 						settingValue->SetEnabledFunc([=] {
-							return !g_Config.bSkipBufferEffects && !enableStereo();
+							return postShadersAvailable();
 						});
 					}
 				}
