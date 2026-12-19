@@ -82,6 +82,7 @@ jobs:
             # stripped, and without these an .ips backtrace is just offsets.
             find build -name '*.dSYM' -type d -exec cp -a '{}' ppsspp/ \;
           fi
+          ls -la ppsspp
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v7
