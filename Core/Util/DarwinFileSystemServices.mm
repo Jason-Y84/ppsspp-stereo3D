@@ -75,17 +75,13 @@ static void addBookmark(NSURL *url);
 
 	addBookmark(url);
 
-	// 1. Start accessing the resource
-	BOOL success = [url startAccessingSecurityScopedResource];
-	if (success) {
-		// 2. Pass the path to PPSSPP
-		// You should call stopAccessingSecurityScopedResource
-		// when the file is closed, otherwise you "leak" kernel permissions.
-		self.panelCallback(true, Path(url.path.UTF8String));
-	} else {
-		ERROR_LOG(Log::System, "Failed to start accessing security scoped resource for: %s", url.path.UTF8String);
-		self.panelCallback(false, Path());
-	}
+	// Not a failure when this is NO: a file inside our own container (On My iPhone > PPSSPP, which is where
+	// the memory stick lives) is not security scoped, and there is nothing to unlock. Treating it as one made
+	// picking such a game do nothing at all. A file in another app's container does need the scope, and
+	// without it the open fails later with an error the player can see.
+	BOOL scoped = [url startAccessingSecurityScopedResource];
+	INFO_LOG(Log::System, "Picked %s (security scoped: %s)", url.path.UTF8String, scoped ? "yes" : "no");
+	self.panelCallback(true, Path(url.path.UTF8String));
 
 	INFO_LOG(Log::System, "Callback processed, pre-emptively hide keyboard");
 	[sharedViewController hideKeyboard];
