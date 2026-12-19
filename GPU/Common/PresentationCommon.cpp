@@ -244,15 +244,16 @@ StereoOutputLayout GetStereoOutputLayout() {
 	return StereoOutputLayout::None;
 }
 
-int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, bool fullWidth, float dpScaleX, float dpScaleY, Bounds *views) {
+int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, float dpScaleX, float dpScaleY, Bounds *views) {
+	const StereoOutputLayout layout = GetStereoOutputLayout();
+	// A combining shader (anaglyph) keeps the pair as one picture for both eyes, so the UI over it stays a
+	// single copy, laid out on the whole output the way it is without stereo. Split in two, each half would
+	// hold a squeezed copy of the UI over one picture.
+	if (layout == StereoOutputLayout::None) {
+		return 1;
+	}
 	// The same area the game's picture gets (see RunPostshaderPasses), on this output.
 	FRect area = GetScreenFrame(config.bIgnoreScreenInsets, output);
-	const StereoOutputLayout layout = GetStereoOutputLayout();
-	if (!fullWidth && layout == StereoOutputLayout::None) {
-		FRect picture;
-		CalculateDisplayOutputRect(config, &picture, 480.0f, 272.0f, area, config.iInternalScreenRotation, output.orientation);
-		area = picture;
-	}
 	// The stereo shader puts one eye in each half of that.
 	if (layout == StereoOutputLayout::TopAndBottom) {
 		const float halfHeight = area.h * 0.5f;
@@ -1553,16 +1554,22 @@ void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &co
 	// In auto mode (zoom == 0), round up to an integer zoom factor for the render size.
 	int zoom = g_Config.iInternalResolution;
 	if (zoom == 0 || firstSSAAFilterLevel >= 2) {
-		// Auto mode, use the longest dimension. In stereo each eye only gets half the output along one
+		// In auto mode, use the longest dimension. In stereo each eye only gets half the output along one
 		// axis, and that half is what its picture has to fill: measuring the whole output picks a zoom
-		// twice too large, so every eye is rendered at four times the pixels it can show.
+		// twice too large, so every eye is rendered at four times the pixels it can show. A combining
+		// shader (anaglyph) leaves each eye the whole picture area, so only the split layouts halve.
 		int outputWidth = PSP_CoreParameter().pixelWidth;
 		int outputHeight = PSP_CoreParameter().pixelHeight;
 		if (WantStereoPresentation()) {
-			if (g_Config.sStereoToMonoShader == "TopAndBottom") {
-				outputHeight /= 2;
-			} else {
+			switch (GetStereoOutputLayout()) {
+			case StereoOutputLayout::SideBySide:
 				outputWidth /= 2;
+				break;
+			case StereoOutputLayout::TopAndBottom:
+				outputHeight /= 2;
+				break;
+			default:
+				break;
 			}
 		}
 		if (!config.InternalRotationIsPortrait()) {

@@ -419,6 +419,14 @@ void GPUCommonHW::CheckConfigChanged(const DisplayLayoutConfig &config) {
 		// four times the pixels it can show, which is the difference between 60 and 30 fps.
 		renderResized_ = true;
 	}
+	// The output shader decides how much of the output one eye's picture fills: half of it side by side and
+	// top and bottom, all of it for a combining shader such as anaglyph. The automatic render resolution is
+	// measured from that share and is only worked out on a resize, so switching the shader asks for one.
+	// The presentation's own pipeline is rebuilt with the config-changed message.
+	if (g_Config.sStereoToMonoShader != stereoOutputShader_) {
+		stereoOutputShader_ = g_Config.sStereoToMonoShader;
+		renderResized_ = true;
+	}
 	if (configChanged_) {
 		ClearCacheNextFrame();
 		gstate_c.SetUseFlags(CheckGPUFeatures());

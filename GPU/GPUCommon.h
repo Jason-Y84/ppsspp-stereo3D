@@ -450,6 +450,8 @@ protected:
 	bool configChanged_ = false;
 	// The stereo setting the feature flags were last computed with.
 	bool stereoRenderingFlags_ = false;
+	// The stereo output shader the automatic render resolution was last worked out for.
+	std::string stereoOutputShader_;
 	DrawType lastDraw_ = DRAW_UNKNOWN;
 	GEPrimitiveType lastPrim_ = GE_PRIM_INVALID;
 

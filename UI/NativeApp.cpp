@@ -1340,7 +1340,9 @@ static void SendMouseDeltaAxis();
 
 // The UI is drawn once per eye when the game is rendered stereoscopically, so the menus are usable with
 // the glasses on instead of straddling the middle of the output. Each eye gets the part of the screen the
-// game picture has there, so the UI matches it whether the game is laid out full-width or not.
+// game picture has there, so the UI matches it whether the game is laid out full-width or not. A combining
+// stereo shader (anaglyph) is one picture that both eyes read, so it keeps a single copy, laid out as it
+// is without stereo.
 static int StereoscopicUIViews(Bounds *view0, Bounds *view1) {
 	if (!g_Config.bStereoRendering || !g_Config.bStereoUI || IsVREnabled())
 		return 1;
@@ -1356,19 +1358,21 @@ static int StereoscopicUIViews(Bounds *view0, Bounds *view1) {
 	// out full-width, and otherwise where the PSP's 480x272 goes, exactly as the presentation works it out.
 	const DisplayLayoutConfig &config = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
 	Bounds eyes[2];
-	CalculateStereoUIViews(config, PrimaryOutputParams(g_display.pixel_xres, g_display.pixel_yres), g_Config.bStereoFullWidth,
+	const int views = CalculateStereoUIViews(config, PrimaryOutputParams(g_display.pixel_xres, g_display.pixel_yres),
 		g_display.dpi_scale_x, g_display.dpi_scale_y, eyes);
 	*view0 = eyes[0];
 	*view1 = eyes[1];
 
 	// Logged when it changes, to compare against the "Stereo output:" line the presentation logs.
+	static int lastViews = 0;
 	static Bounds lastView;
-	if (view0->x != lastView.x || view0->w != lastView.w || view0->h != lastView.h) {
-		INFO_LOG(Log::G3D, "Stereo UI views: fullWidth=%d, each eye %.0fx%.0f dp at %.0f,%.0f of %dx%d dp",
-			(int)g_Config.bStereoFullWidth, view0->w, view0->h, view0->x, view0->y, g_display.dp_xres, g_display.dp_yres);
+	if (views != lastViews || view0->x != lastView.x || view0->w != lastView.w || view0->h != lastView.h) {
+		INFO_LOG(Log::G3D, "Stereo UI views: %d, %s %.0fx%.0f dp at %.0f,%.0f of %dx%d dp", views,
+			views > 1 ? "each eye" : "one copy", view0->w, view0->h, view0->x, view0->y, g_display.dp_xres, g_display.dp_yres);
+		lastViews = views;
 		lastView = *view0;
 	}
-	return 2;
+	return views;
 }
 
 void NativeFrame(GraphicsContext *graphicsContext) {

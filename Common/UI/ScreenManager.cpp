@@ -13,6 +13,7 @@
 #include "Common/GPU/thin3d.h"
 #include "Common/TimeUtil.h"
 #include "Core/Config.h"
+#include "GPU/Common/PresentationCommon.h"
 
 ScreenManager::~ScreenManager() {
 	shutdown();
@@ -417,8 +418,10 @@ ScreenRenderFlags ScreenManager::Render(std::function<void()> afterPreRender) {
 		// glasses show the menus over nothing but the game.
 		const int menuScreens = (int)layers.size() - (backgroundIsGame ? 1 : 0);
 		if (menuScreens > 0) {
-			// The game picture is only split into halves when stereo is rendering, so the menu follows it.
-			const int eyes = g_Config.bStereoRendering ? 2 : 1;
+			// The game picture is only split into halves when the stereo shader puts one eye in each, so the
+			// menu follows it. A combining shader (anaglyph) leaves one picture for both eyes and keeps a
+			// single menu over it.
+			const int eyes = g_Config.bStereoRendering && GetStereoOutputLayout() != StereoOutputLayout::None ? 2 : 1;
 			INFO_LOG(Log::G3D, "Output %d menu: %d screen(s), %d eye(s) in %dx%d, dp %.0fx%.0f",
 				output.display.id, menuScreens, eyes, w, h, dpWidth, dpHeight);
 			// Rendering the same screens twice in one frame must not share UI state: the second draw saw a

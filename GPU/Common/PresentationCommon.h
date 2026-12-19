@@ -90,8 +90,9 @@ enum class StereoOutputLayout {
 };
 StereoOutputLayout GetStereoOutputLayout();
 // Where each eye's copy of the UI goes when the game is in stereo: the picture area of the output split
-// in two along that axis, in dp (pixels times the dp scale). Returns 2.
-int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, bool fullWidth, float dpScaleX, float dpScaleY, Bounds *views);
+// in two along that axis, in dp (pixels times the dp scale). Returns 2, or 1 for a combining shader, whose
+// pair is one picture and keeps a single copy of the UI.
+int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, float dpScaleX, float dpScaleY, Bounds *views);
 
 namespace Draw {
 class Buffer;
