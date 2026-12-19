@@ -73,6 +73,12 @@ public:
 	void BeginPipeline(Draw::Pipeline *pipeline, Draw::SamplerState *samplerState);
 	void Flush();
 
+	// An anaglyph output is read through colour filters, so the UI is drawn through them as well: once for
+	// each eye, the copy writing only that eye's channels. 0 is the left eye (red), 1 the right (green and
+	// blue), -1 draws normally.
+	void SetAnaglyphPipelines(Draw::Pipeline *texLeft, Draw::Pipeline *notexLeft, Draw::Pipeline *texRight, Draw::Pipeline *notexRight);
+	void SetAnaglyphEye(int eye) { anaglyphEye_ = eye; }
+
 	void RebindTexture() const;
 	void BindFontTexture() const;
 
@@ -170,6 +176,9 @@ private:
 	Draw::SamplerState *sampler_ = nullptr;
 	Draw::Pipeline *ui_pipeline_ = nullptr;
 	Draw::Pipeline *ui_pipeline_notex_ = nullptr;
+	// The same two pipelines built for one eye's colour channels, indexed by eye and then by textured.
+	Draw::Pipeline *anaglyphPipelines_[2][2] = {};
+	int anaglyphEye_ = -1;
 	Draw::Texture *uitexture_ = nullptr;
 	Draw::Texture *fontTexture_ = nullptr;
 

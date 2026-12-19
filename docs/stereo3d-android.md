@@ -223,9 +223,10 @@ vec4 outPos = mul(u_proj, viewPos);
   （逻辑像素坐标，由渲染管理器统一处理显示旋转）。`EmuScreen::renderUI()` 与 `UIScreen::render()` 按视图
   数各画一遍，所以游戏内菜单、设置页、游戏浏览器、OSD 都是每眼一份。布局只做一次，两眼共用。
 - 输入：`ScreenManager::ProcessInputEvent()` 把触摸按所在半边反算（减偏移、除以同样的挤压比例），两半都能点。
-- 限制：只拆左右（SBS）和上下（TAB）两种。`RedBlue` 这类把两眼合成一张图的 shader 例外：
-  `CalculateStereoUIViews()` 直接返回 1 份，UI 按整幅输出布局，覆盖在那张合成图上（两眼看到的是同一份，
-  没有视差）。后端无 multiview 或 VR 模式下同样退回单份 UI。
+- 限制：只拆左右（SBS）和上下（TAB）两种。`RedBlue` 这类把两眼合成一张图的 shader 例外：没有两半可拆，
+  但 UI 仍按每眼画一份，两份落在同一个位置，左眼那份只写红通道、右眼那份只写绿蓝通道（`UIContext`
+  里有两套带 colorMask 的 UI pipeline），并按 `StereoSeparation` 左右错开，所以菜单也是红蓝的、
+  和画面在同一深度上。后端无 multiview 或 VR 模式下退回单份 UI。
 
 ### 输出到 AR 眼镜（外接显示器）
 

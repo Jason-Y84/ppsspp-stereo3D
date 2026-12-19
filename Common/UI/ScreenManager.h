@@ -58,6 +58,10 @@ public:
 	}
 	int UIStereoViews() const { return uiStereoViews_; }
 	const Bounds &GetUIViewBounds(int view) const { return uiViewBounds_[view]; }
+	// An anaglyph output combines the eyes into one picture, so its two views are the same area and only
+	// the colour channels and the small parallax shift differ. Set with the views, and only then used.
+	void SetUIAnaglyph(bool anaglyph) { uiAnaglyph_ = anaglyph; }
+	bool UIAnaglyph() const { return uiAnaglyph_; }
 	// Sets up the bounds, scissor and projection of one UI view. Draw the UI between this and EndUIView,
 	// which puts the full-output state back.
 	void BeginUIView(int view);
@@ -120,6 +124,7 @@ private:
 	Draw::DrawContext *draw_ = nullptr;
 	int uiStereoViews_ = 1;
 	Bounds uiViewBounds_[2];
+	bool uiAnaglyph_ = false;
 
 	const Screen *dialogFinished_ = nullptr;
 	DialogResult dialogResult_{};
