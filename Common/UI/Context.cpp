@@ -72,19 +72,17 @@ void UIContext::SetTintSaturation(float tint, float sat) {
 }
 
 void UIContext::Begin() {
-	BeginPipeline(anaglyphEye_ >= 0 ? anaglyphPipelines_[anaglyphEye_][0] : ui_pipeline_, sampler_);
+	BeginPipeline(anaglyphUI_ ? anaglyphPipelines_[0] : ui_pipeline_, sampler_);
 }
 
 void UIContext::BeginNoTex() {
 	draw_->BindSamplerStates(0, 1, &sampler_);
-	ui_draw2d.Begin(anaglyphEye_ >= 0 ? anaglyphPipelines_[anaglyphEye_][1] : ui_pipeline_notex_);
+	ui_draw2d.Begin(anaglyphUI_ ? anaglyphPipelines_[1] : ui_pipeline_notex_);
 }
 
-void UIContext::SetAnaglyphPipelines(Draw::Pipeline *texLeft, Draw::Pipeline *notexLeft, Draw::Pipeline *texRight, Draw::Pipeline *notexRight) {
-	anaglyphPipelines_[0][0] = texLeft;
-	anaglyphPipelines_[0][1] = notexLeft;
-	anaglyphPipelines_[1][0] = texRight;
-	anaglyphPipelines_[1][1] = notexRight;
+void UIContext::SetAnaglyphPipelines(Draw::Pipeline *tex, Draw::Pipeline *notex) {
+	anaglyphPipelines_[0] = tex;
+	anaglyphPipelines_[1] = notex;
 }
 
 void UIContext::BeginPipeline(Draw::Pipeline *pipeline, Draw::SamplerState *samplerState) {

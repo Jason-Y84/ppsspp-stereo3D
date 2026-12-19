@@ -149,6 +149,10 @@ enum FragmentShaderPreset : int {
 	FS_TEXTURE_COLOR_2D,
 	FS_TEXTURE_COLOR_2D_RB_SWIZZLE,
 	FS_TEXTURE_COLOR_2D_ALPHA_TO_GRAY,
+	// The UI over an anaglyph picture goes through the same colour split the stereo shader does, so the
+	// menus come out looking like the rest of the picture.
+	FS_COLOR_2D_ANAGLYPH,
+	FS_TEXTURE_COLOR_2D_ANAGLYPH,
 	FS_MAX_PRESET,
 };
 

@@ -260,8 +260,9 @@ static ShaderModule *GenerateFShader(DrawContext *draw, FragmentShaderPreset pre
 	char code[2048];
 	ShaderWriter fsWriter(code, shaderLanguageDesc, ShaderStage::Fragment);
 
-	const bool texturing = preset != FS_COLOR_2D;
+	const bool texturing = preset != FS_COLOR_2D && preset != FS_COLOR_2D_ANAGLYPH;
 	const bool rbSwizzle = preset == FS_TEXTURE_COLOR_2D_RB_SWIZZLE;
+	const bool anaglyph = preset == FS_COLOR_2D_ANAGLYPH || preset == FS_TEXTURE_COLOR_2D_ANAGLYPH;
 
 	fsWriter.DeclareSamplers(g_samplers);
 
@@ -282,6 +283,16 @@ static ShaderModule *GenerateFShader(DrawContext *draw, FragmentShaderPreset pre
 		}
 	} else {
 		fsWriter.C("vec4 col = oColor0;\n");
+	}
+	if (anaglyph) {
+		// What stereo_red_blue.fsh makes of a picture both eyes get: the luminance reaches both eyes, and
+		// what is left of the colour keeps its red in the left eye and its green and blue in the right one.
+		// The shader's ColorPreservation and GreenLevel settings default to 0.5, which is baked in here
+		// because the preset shaders declare no uniforms.
+		fsWriter.C(R"(
+	float monoGray = dot(col.rgb, vec3(0.35, 0.5, 0.15));
+	col.rgb = (vec3(monoGray) * 0.5 + col.rgb * 0.5) * vec3(1.0, 0.5, 1.0);
+)");
 	}
 	fsWriter.C("col.rgb *= oColor0.a;\n");  // premultiply alpha
 	fsWriter.EndFSMain("col");

@@ -73,11 +73,11 @@ public:
 	void BeginPipeline(Draw::Pipeline *pipeline, Draw::SamplerState *samplerState);
 	void Flush();
 
-	// An anaglyph output is read through colour filters, so the UI is drawn through them as well: once for
-	// each eye, the copy writing only that eye's channels. 0 is the left eye (red), 1 the right (green and
-	// blue), -1 draws normally.
-	void SetAnaglyphPipelines(Draw::Pipeline *texLeft, Draw::Pipeline *notexLeft, Draw::Pipeline *texRight, Draw::Pipeline *notexRight);
-	void SetAnaglyphEye(int eye) { anaglyphEye_ = eye; }
+	// An anaglyph output is read through colour filters, so the UI goes through the same colour split the
+	// stereo shader makes of the game, which needs the pipelines built for it. Everything drawn until it is
+	// turned off again uses them.
+	void SetAnaglyphPipelines(Draw::Pipeline *tex, Draw::Pipeline *notex);
+	void SetAnaglyphUI(bool anaglyph) { anaglyphUI_ = anaglyph; }
 
 	void RebindTexture() const;
 	void BindFontTexture() const;
@@ -176,9 +176,10 @@ private:
 	Draw::SamplerState *sampler_ = nullptr;
 	Draw::Pipeline *ui_pipeline_ = nullptr;
 	Draw::Pipeline *ui_pipeline_notex_ = nullptr;
-	// The same two pipelines built for one eye's colour channels, indexed by eye and then by textured.
-	Draw::Pipeline *anaglyphPipelines_[2][2] = {};
-	int anaglyphEye_ = -1;
+	// The same two pipelines with the fragment shader that splits the colour the way an anaglyph output
+	// does, and whether they are the ones being used.
+	Draw::Pipeline *anaglyphPipelines_[2] = {};
+	bool anaglyphUI_ = false;
 	Draw::Texture *uitexture_ = nullptr;
 	Draw::Texture *fontTexture_ = nullptr;
 

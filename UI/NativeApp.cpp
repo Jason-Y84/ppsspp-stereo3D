@@ -270,12 +270,9 @@ static std::vector<PendingMessage> pendingMessages;
 static Draw::DrawContext *g_draw;
 static Draw::Pipeline *colorPipeline;
 static Draw::Pipeline *texColorPipeline;
-// The same two pipelines with one eye's colour channels masked off, for drawing the UI over an anaglyph
-// picture: the left eye sees the red channel and the right eye green and blue.
-static Draw::Pipeline *colorPipelineRed;
-static Draw::Pipeline *colorPipelineCyan;
-static Draw::Pipeline *texColorPipelineRed;
-static Draw::Pipeline *texColorPipelineCyan;
+// The same two pipelines with the fragment shader that splits the colour the way an anaglyph output does.
+static Draw::Pipeline *colorPipelineAnaglyph;
+static Draw::Pipeline *texColorPipelineAnaglyph;
 static UIContext *uiContext;
 static bool g_windowHidden = false;
 static std::string g_achievementsHostOverride;
@@ -1162,7 +1159,7 @@ bool NativeInitGraphics(GraphicsContext *graphicsContext) {
 	ui_draw2d.Init(g_draw, texColorPipeline);
 
 	uiContext->Init(g_draw, texColorPipeline, colorPipeline, &ui_draw2d);
-	uiContext->SetAnaglyphPipelines(texColorPipelineRed, colorPipelineRed, texColorPipelineCyan, colorPipelineCyan);
+	uiContext->SetAnaglyphPipelines(texColorPipelineAnaglyph, colorPipelineAnaglyph);
 
 	g_screenManager->setUIContext(uiContext);
 	// Live before the queue is processed: a removal that comes in while the outputs' swapchains are being
@@ -1267,26 +1264,16 @@ bool CreateGlobalPipelines() {
 		return false;
 	}
 
-	// The UI over an anaglyph picture is drawn once per eye, each copy writing only that eye's channels:
-	// 0x1 is red for the left eye, 0x6 green and blue for the right one.
-	BlendState *blendRed = g_draw->CreateBlendState({ true, 0x1, BlendFactor::ONE, BlendFactor::ONE_MINUS_SRC_ALPHA });
-	BlendState *blendCyan = g_draw->CreateBlendState({ true, 0x6, BlendFactor::ONE, BlendFactor::ONE_MINUS_SRC_ALPHA });
-	PipelineDesc colorRedDesc = colorDesc;
-	colorRedDesc.blend = blendRed;
-	PipelineDesc colorCyanDesc = colorDesc;
-	colorCyanDesc.blend = blendCyan;
-	PipelineDesc texColorRedDesc = texColorDesc;
-	texColorRedDesc.blend = blendRed;
-	PipelineDesc texColorCyanDesc = texColorDesc;
-	texColorCyanDesc.blend = blendCyan;
+	// The UI over an anaglyph picture goes through the same colour split the stereo shader makes of the
+	// game, so the menus come out in the same red and cyan as the rest of the picture.
+	PipelineDesc colorAnaglyphDesc = colorDesc;
+	colorAnaglyphDesc.shaders = { vs_color_2d, g_draw->GetFshaderPreset(FS_COLOR_2D_ANAGLYPH) };
+	PipelineDesc texColorAnaglyphDesc = texColorDesc;
+	texColorAnaglyphDesc.shaders = { vs_texture_color_2d, g_draw->GetFshaderPreset(FS_TEXTURE_COLOR_2D_ANAGLYPH) };
 
-	colorPipelineRed = g_draw->CreateGraphicsPipeline(colorRedDesc, "global_color_red");
-	colorPipelineCyan = g_draw->CreateGraphicsPipeline(colorCyanDesc, "global_color_cyan");
-	texColorPipelineRed = g_draw->CreateGraphicsPipeline(texColorRedDesc, "global_texcolor_red");
-	texColorPipelineCyan = g_draw->CreateGraphicsPipeline(texColorCyanDesc, "global_texcolor_cyan");
-	blendRed->Release();
-	blendCyan->Release();
-	if (!colorPipelineRed || !colorPipelineCyan || !texColorPipelineRed || !texColorPipelineCyan) {
+	colorPipelineAnaglyph = g_draw->CreateGraphicsPipeline(colorAnaglyphDesc, "global_color_anaglyph");
+	texColorPipelineAnaglyph = g_draw->CreateGraphicsPipeline(texColorAnaglyphDesc, "global_texcolor_anaglyph");
+	if (!colorPipelineAnaglyph || !texColorPipelineAnaglyph) {
 		_dbg_assert_(false);
 		return false;
 	}
@@ -1363,21 +1350,13 @@ void NativeShutdownGraphics(GraphicsContext *graphicsContext) {
 		texColorPipeline->Release();
 		texColorPipeline = nullptr;
 	}
-	if (colorPipelineRed) {
-		colorPipelineRed->Release();
-		colorPipelineRed = nullptr;
+	if (colorPipelineAnaglyph) {
+		colorPipelineAnaglyph->Release();
+		colorPipelineAnaglyph = nullptr;
 	}
-	if (colorPipelineCyan) {
-		colorPipelineCyan->Release();
-		colorPipelineCyan = nullptr;
-	}
-	if (texColorPipelineRed) {
-		texColorPipelineRed->Release();
-		texColorPipelineRed = nullptr;
-	}
-	if (texColorPipelineCyan) {
-		texColorPipelineCyan->Release();
-		texColorPipelineCyan = nullptr;
+	if (texColorPipelineAnaglyph) {
+		texColorPipelineAnaglyph->Release();
+		texColorPipelineAnaglyph = nullptr;
 	}
 
 	INFO_LOG(Log::System, "NativeShutdownGraphics end");
@@ -1388,8 +1367,8 @@ static void SendMouseDeltaAxis();
 // The UI is drawn once per eye when the game is rendered stereoscopically, so the menus are usable with
 // the glasses on instead of straddling the middle of the output. Each eye gets the part of the screen the
 // game picture has there, so the UI matches it whether the game is laid out full-width or not. A combining
-// stereo shader (anaglyph) is one picture that both eyes read, so its two copies go in the same place,
-// each into one eye's colour channels, which is what *anaglyph reports.
+// stereo shader (anaglyph) is one picture that both eyes read, so there is nothing to split: it keeps the
+// single copy, drawn through that colour split, which is what *anaglyph reports.
 static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph) {
 	*anaglyph = false;
 	if (!g_Config.bStereoRendering || !g_Config.bStereoUI || IsVREnabled())
@@ -1402,14 +1381,15 @@ static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph) {
 	if (g_screenManager && g_screenManager->FindOutput(OutputRole::Game))
 		return 1;
 
-	// An anaglyph output keeps the pair inside one picture, so there are no halves to lay the UI out in.
+	// An anaglyph output keeps the pair inside one picture, so there are no halves to lay the UI out in. It
+	// stays a single copy where it is, drawn through the same colour split the stereo shader makes, which
+	// is what *anaglyph reports.
 	if (GetStereoOutputLayout() == StereoOutputLayout::None) {
 		*anaglyph = true;
 		*view0 = Bounds();
 		*view1 = Bounds();
-		INFO_LOG(Log::G3D, "Stereo UI views: anaglyph, red for the left eye and green and blue for the right, %.0f dp apart",
-			g_Config.fStereoSeparation * g_display.dp_xres);
-		return 2;
+		INFO_LOG(Log::G3D, "Stereo UI views: anaglyph, one copy split into red and cyan");
+		return 1;
 	}
 
 	// The part of the output the game picture gets, in pixels: the whole screen with the stereo output laid

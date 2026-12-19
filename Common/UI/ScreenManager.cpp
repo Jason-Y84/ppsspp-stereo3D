@@ -90,9 +90,8 @@ void ScreenManager::ProcessInputEvent(const QueuedEvent &event) {
 	{
 		TouchInput touch = event.touch;
 		// With the UI drawn once per eye, either copy works: map the touch back through the squeeze of the
-		// view it landed in, which is the coordinate space the UI is laid out in. An anaglyph output keeps
-		// both copies at the layout's own position, so there is nothing to map.
-		if (uiStereoViews_ > 1 && !uiAnaglyph_ && !(touch.flags & TouchInputFlags::RELEASE_ALL)) {
+		// view it landed in, which is the coordinate space the UI is laid out in.
+		if (uiStereoViews_ > 1 && !(touch.flags & TouchInputFlags::RELEASE_ALL)) {
 			// Either eye's half, which for top-and-bottom is the lower one rather than the right one.
 			const bool inSecond = touch.x >= uiViewBounds_[1].x && touch.y >= uiViewBounds_[1].y;
 			const Bounds &eye = uiViewBounds_[inSecond ? 1 : 0];
@@ -282,23 +281,6 @@ void ScreenManager::resized() {
 
 void ScreenManager::BeginUIView(int view) {
 	_assert_(view >= 0 && view < uiStereoViews_);
-	if (uiAnaglyph_) {
-		// Both copies go in the same place, since the pair is one picture: the left one into the red channel
-		// and the right one into green and blue, moved apart by the stereo separation so they fuse at the
-		// depth the game's picture is offset to. Like the split views, this replaces the projection rather
-		// than stacking on it, since a screen can be drawn inside another view.
-		const float separation = g_Config.bStereoSwapEyes ? -g_Config.fStereoSeparation : g_Config.fStereoSeparation;
-		const float dx = separation * g_display.dp_xres * 0.5f;
-		uiContext_->SetAnaglyphEye(view);
-		Lin::Matrix4x4 toEye;
-		toEye.setIdentity();
-		toEye.translateAndScale(Lin::Vec3(view == 0 ? -dx : dx, 0.0f, 0.0f), Lin::Vec3(1.0f, 1.0f, 1.0f));
-		uiContext_->Draw()->PushDrawMatrix(toEye * ComputeOrthoMatrix((float)g_display.dp_xres, (float)g_display.dp_yres, draw_->GetDeviceCaps().coordConvention));
-		// Picks the pipelines built for this eye's channels. EmuScreen has already begun its UI frame, so
-		// this is the only place the pipeline changes.
-		uiContext_->Begin();
-		return;
-	}
 	const Bounds &eye = uiViewBounds_[view];
 
 	uiContext_->SetViewRect(Bounds(eye.x * g_display.pixel_in_dps_x, eye.y * g_display.pixel_in_dps_y,
@@ -315,14 +297,6 @@ void ScreenManager::BeginUIView(int view) {
 }
 
 void ScreenManager::EndUIView() {
-	if (uiAnaglyph_) {
-		// Flush first, while this eye's pipelines are still the ones the queued copies were built for.
-		uiContext_->Flush();
-		uiContext_->Draw()->PopDrawMatrix();
-		uiContext_->SetAnaglyphEye(-1);
-		uiContext_->Begin();
-		return;
-	}
 	// Anything still queued was built for this eye's matrix and scissor.
 	uiContext_->Flush();
 	uiContext_->Draw()->PopDrawMatrix();
@@ -509,6 +483,11 @@ ScreenRenderFlags ScreenManager::Render(std::function<void()> afterPreRender) {
 	draw_->SetTargetSize(g_display.pixel_xres, g_display.pixel_yres);
 
 	if (!stack_.empty()) {
+		// An anaglyph output is looked at through colour filters, so everything drawn here goes through the
+		// same colour split the game gets: the menus then look like the picture instead of being pasted over
+		// it in plain colours. They stay where they are, at the depth of the screen, as they should.
+		getUIContext()->SetAnaglyphUI(uiAnaglyph_);
+
 		// The menu screens squeeze themselves into each eye, but the background screen is a plain
 		// full-screen image drawn once, so it spanned both eyes. Give it the same squeeze, one copy per
 		// eye, before the screens above it.
@@ -547,6 +526,11 @@ ScreenRenderFlags ScreenManager::Render(std::function<void()> afterPreRender) {
 		}
 
 		getUIContext()->Flush();
+		if (uiAnaglyph_) {
+			// Anything drawn after this, like the mouse cursor, is not part of the menus.
+			getUIContext()->SetAnaglyphUI(false);
+			getUIContext()->Begin();
+		}
 	} else {
 		ERROR_LOG(Log::UI, "No current screen!");
 	}

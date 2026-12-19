@@ -224,9 +224,11 @@ vec4 outPos = mul(u_proj, viewPos);
   数各画一遍，所以游戏内菜单、设置页、游戏浏览器、OSD 都是每眼一份。布局只做一次，两眼共用。
 - 输入：`ScreenManager::ProcessInputEvent()` 把触摸按所在半边反算（减偏移、除以同样的挤压比例），两半都能点。
 - 限制：只拆左右（SBS）和上下（TAB）两种。`RedBlue` 这类把两眼合成一张图的 shader 例外：没有两半可拆，
-  但 UI 仍按每眼画一份，两份落在同一个位置，左眼那份只写红通道、右眼那份只写绿蓝通道（`UIContext`
-  里有两套带 colorMask 的 UI pipeline），并按 `StereoSeparation` 左右错开，所以菜单也是红蓝的、
-  和画面在同一深度上。后端无 multiview 或 VR 模式下退回单份 UI。
+  UI 仍是原位的一份（0 深度，盒子里的菜单不该有视差），但改走假红蓝的配色：`thin3d` 新增
+  `FS_COLOR_2D_ANAGLYPH` / `FS_TEXTURE_COLOR_2D_ANAGLYPH` 两个 preset，按 `stereo_red_blue.fsh` 的算法
+  把像素变成 `(gray, gray*GreenLevel, gray)`（`ColorPreservation`/`GreenLevel` 默认 0.5，写死在 preset 里，
+  因为 preset shader 不声明 uniform）。开关是 `UIContext::SetAnaglyphUI()`，由 `ScreenManager::Render`
+  在整段 UI 绘制前后打开/关闭。后端无 multiview 或 VR 模式下退回普通配色。
 
 ### 输出到 AR 眼镜（外接显示器）
 
