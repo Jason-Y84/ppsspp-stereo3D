@@ -91,6 +91,11 @@ writing in this file.
   uses, and grow the buffer by `sizeof(UB_VS_VR)` under the flag.
 - Call `StereoUpdateUniforms` (`GPU/Common/ShaderUniforms.cpp:282`) from Metal's uniform update, with
   the same arguments the Vulkan backend passes.
+- `Common/GPU/Metal/thin3d_metal.mm`: `caps_.multiViewSupported` was hardcoded false, which hid the
+  whole feature on iOS: the Stereoscopic 3D section of the graphics settings, `StereoscopicUIViews()`
+  and `WantStereoPresentation()` all read that flag, so there was no way to even turn it on. It is now
+  `SupportsAppleFamily(MTLGPUFamilyApple4)`, the first family with layered rendering, which is what
+  writing `render_target_array_index` from the vertex shader needs.
 
 Done when: with the flag on, the readout still renders correctly and a log line shows the separation
 reaching the shader. The picture is still mono at this point.

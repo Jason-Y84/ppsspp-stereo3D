@@ -677,7 +677,11 @@ MetalDrawContext::MetalDrawContext(MetalRenderManager *renderManager) : rm_(rend
 	caps_.fragmentShaderStencilWriteSupported = rm_->SupportsAppleFamily(MTLGPUFamilyApple5);
 	caps_.textureDepthSupported = true;
 	caps_.blendMinMaxSupported = true;
-	caps_.multiViewSupported = false;
+	// Stereo renders both eyes in one pass, each into a layer of an array texture, which needs layered
+	// rendering: the vertex shader writes render_target_array_index (see docs/ios-stereo.md). Apple GPU
+	// family 4, the A11, is where that starts. The settings page and the stereo presentation both key off
+	// this flag, so without it the whole feature stays hidden.
+	caps_.multiViewSupported = rm_->SupportsAppleFamily(MTLGPUFamilyApple4);
 	caps_.isTilingGPU = rm_->IsAppleGPU();
 	caps_.sampleRateShadingSupported = false;
 	caps_.setMaxFrameLatencySupported = true;
