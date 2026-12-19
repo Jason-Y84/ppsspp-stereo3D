@@ -140,6 +140,11 @@ bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslat
 		options.multiview = multiview || strstr(glsl, "gl_ViewIndex") != nullptr;
 		options.view_mask_buffer_index = METAL_VIEW_MASK_INDEX;
 		msl.set_msl_options(options);
+		if (options.multiview) {
+			// The one place a stereo shader goes through SPIRV-Cross, so a log line here says whether a crash
+			// during the game's first frames was in that translation or elsewhere.
+			INFO_LOG(Log::G3D, "Translating the %s shader to MSL for multiview", stage == ShaderStage::Vertex ? "vertex" : "fragment");
+		}
 
 		spirv_cross::CompilerGLSL::Options common = msl.get_common_options();
 		// Vulkan's clip space has y pointing down, Metal's has it pointing up. Both have the framebuffer origin

@@ -78,6 +78,9 @@ jobs:
             find build -name 'PPSSPP*.xcarchive' -exec cp -a '{}' ppsspp/ \;
             find build -name 'PPSSPP*.deb' -exec cp -a '{}' ppsspp/ \;
             find build -name 'org.ppsspp*.deb' -exec cp -a '{}' ppsspp/ \;
+            # Debug symbols, so a crash report from a device can be symbolized. The shipped binary is
+            # stripped, and without these an .ips backtrace is just offsets.
+            find build -name '*.dSYM' -maxdepth 8 -exec cp -a '{}' ppsspp/ \;
           fi
 
       - name: Upload IPA artifact
@@ -91,4 +94,11 @@ jobs:
         with:
           name: iOS-DEB build
           path: ppsspp/*.deb
+
+      - name: Upload dSYM artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: iOS-dSYM
+          path: ppsspp/*.dSYM
+          if-no-files-found: warn
       
