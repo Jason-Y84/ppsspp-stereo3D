@@ -620,7 +620,22 @@ bool StartVRRender() {
 		vrCompat[VR_COMPAT_FBO_CLEAR] = false;
 
 		// Set customizations
-		VR_SetConfigFloat(VR_CONFIG_CANVAS_DISTANCE, !IsBigScreenVRMode() && (appMode == VR_GAME_MODE) ? g_Config.fCanvas3DDistance : g_Config.fCanvasDistance);
+		// The flat game screen has its own distance: menus keep the canvas one, and a 3D scene shown flat
+		// keeps the one meant for that. The renderer scales the canvas distance by a quarter and takes
+		// one off, so metres go in as that.
+		float canvasDistance;
+		if (appMode == VR_GAME_MODE && IsBigScreenVRMode()) {
+			canvasDistance = (g_Config.fVRScreenDistance + 1.0f) * 4.0f;
+		} else if (appMode == VR_GAME_MODE) {
+			canvasDistance = g_Config.fCanvas3DDistance;
+		} else {
+			canvasDistance = g_Config.fCanvasDistance;
+		}
+		VR_SetConfigFloat(VR_CONFIG_CANVAS_DISTANCE, canvasDistance);
+		// The screen's surface length and how much of a circle it wraps, which the compositor turns into
+		// a radius: a half circle of 2*pi metres is the 2 m radius the screen had before.
+		VR_SetConfigFloat(VR_CONFIG_CANVAS_WIDTH, 6.28318f * (g_Config.iVRScreenSize / 100.0f));
+		VR_SetConfigFloat(VR_CONFIG_CANVAS_SWEEP, 3.14159f * (g_Config.iVRScreenCurvature / 100.0f));
 		VR_SetConfig(VR_CONFIG_PASSTHROUGH, g_Config.bPassthrough && IsPassthroughSupported());
 
 		// Logged when it changes: which mode the frame was drawn and shown in is the first thing to

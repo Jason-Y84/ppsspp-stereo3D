@@ -19,6 +19,9 @@ enum VRConfigFloat {
 	// 2D canvas positioning
 	VR_CONFIG_CANVAS_DISTANCE, VR_CONFIG_MENU_PITCH, VR_CONFIG_MENU_YAW, VR_CONFIG_RECENTER_YAW,
 	VR_CONFIG_CANVAS_ASPECT,
+	// The screen's surface length in metres, and the angle it wraps around its centre. Together they
+	// give the radius, so flattening the screen keeps its width.
+	VR_CONFIG_CANVAS_WIDTH, VR_CONFIG_CANVAS_SWEEP,
 
 	//viewport setup
 	VR_CONFIG_VIEWPORT_SUPERSAMPLING,

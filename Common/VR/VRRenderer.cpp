@@ -537,6 +537,22 @@ void VR_FinishFrame( engine_t* engine ) {
 		XrQuaternionf pitch = XrQuaternionf_CreateFromVectorAngle({1, 0, 0}, -menuPitch);
 		XrQuaternionf yaw = XrQuaternionf_CreateFromVectorAngle({0, 1, 0}, menuYaw);
 
+		// The screen is a piece of a cylinder: the width is how long its surface is, the sweep is how
+		// much of a circle that length covers. Flattening it grows the radius instead of shrinking the
+		// screen, so size and curvature are separate settings. A half circle of 2*pi metres is the
+		// fixed 2 m radius the screen used to have.
+		float screenWidth = VR_GetConfigFloat(VR_CONFIG_CANVAS_WIDTH);
+		float screenSweep = VR_GetConfigFloat(VR_CONFIG_CANVAS_SWEEP);
+		if (screenWidth < 0.1f) {
+			screenWidth = (float)(2.0 * M_PI);
+		}
+		if (screenSweep < 0.02f) {
+			screenSweep = 0.02f;
+		}
+		if (screenSweep > (float)M_PI) {
+			screenSweep = (float)M_PI;
+		}
+
 		// Setup the cylinder layer
 		XrCompositionLayerCylinderKHR cylinder_layer = {};
 		cylinder_layer.type = XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR;
@@ -550,14 +566,13 @@ void VR_FinishFrame( engine_t* engine ) {
 		cylinder_layer.subImage.imageArrayIndex = 0;
 		cylinder_layer.pose.orientation = XrQuaternionf_Multiply(pitch, yaw);
 		cylinder_layer.pose.position = pos;
-		cylinder_layer.radius = 2.0f;
-		cylinder_layer.centralAngle = (float)(M_PI * 0.5);
+		cylinder_layer.radius = screenWidth / screenSweep;
+		cylinder_layer.centralAngle = screenSweep;
 		cylinder_layer.aspectRatio = VR_GetConfigFloat(VR_CONFIG_CANVAS_ASPECT);
 		if (headTracking && !reprojection) {
 			float width = (float)engine->appState.ViewConfigurationView[0].recommendedImageRectWidth;
 			float height = (float)engine->appState.ViewConfigurationView[0].recommendedImageRectHeight;
 			cylinder_layer.aspectRatio = 2.0f * width / height;
-			cylinder_layer.centralAngle = (float)(M_PI);
 		}
 
 		// Build the cylinder layer
