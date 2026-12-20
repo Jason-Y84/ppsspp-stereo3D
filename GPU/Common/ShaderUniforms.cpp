@@ -234,6 +234,12 @@ bool GuessVRDrawingHUD(bool is2D, bool flatScreen) {
 }
 
 void VRUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr, uint64_t dirtyUniforms) {
+	// Only the side-by-side screen fills these in (from the caller, after this). Cleared here so a
+	// pair's separation can't follow the same buffer into an immersive mode.
+	vr->stereoX = 0.0f;
+	vr->stereoY = 0.0f;
+	vr->stereoDepth = -1.0f;
+
 	// Also counts the 3D draws that decide whether the scene is 3D, so once per draw.
 	const bool is2D = Is2DVRObject(gstate.projMatrix, gstate.isModeThrough());
 	const bool flatScreen = IsFlatVRScene();

@@ -563,14 +563,17 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			WRITE(p, "  outPos.z = orgPos.z * (outPos.w / orgPos.w);\n");
 		} else {
 			WRITE(p, "  vec4 outPos = mul(u_proj, viewPos);\n");
-			if (useSimpleStereo && compat.shaderLanguage == GLSL_VULKAN) {
-				// Horizontal offset proportional to the depth in clip w, around the convergence
-				// plane. Zero parallax at u_stereoY, positive parallax further away. A draw that
-				// follows the picture's depth brings its own convergence instead: that one is a
-				// screen parallax, so it is turned into this draw's clip w first.
-				WRITE(p, "  float stereoConv = u_stereoDepth >= 0.0 ? outPos.w * clamp(u_stereoDepth, 0.0, 2.0) : u_stereoY;\n");
-				WRITE(p, "  outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * (outPos.w - stereoConv);\n");
-			}
+		}
+
+		if (useSimpleStereo && compat.shaderLanguage == GLSL_VULKAN) {
+			// Horizontal offset proportional to the depth in clip w, around the convergence
+			// plane. Zero parallax at u_stereoY, positive parallax further away. A draw that
+			// follows the picture's depth brings its own convergence instead: that one is a
+			// screen parallax, so it is turned into this draw's clip w first.
+			// The big screen's pair takes the same offset, there as the separation between the two
+			// layers the pair is composed from.
+			WRITE(p, "  float stereoConv = u_stereoDepth >= 0.0 ? outPos.w * clamp(u_stereoDepth, 0.0, 2.0) : u_stereoY;\n");
+			WRITE(p, "  outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * (outPos.w - stereoConv);\n");
 		}
 
 		// We're in clip space, so here we check for clipping. We check if the actual hardware will clip.

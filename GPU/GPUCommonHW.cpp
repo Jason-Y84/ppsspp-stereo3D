@@ -4,6 +4,7 @@
 #include "Common/Serialize/Serializer.h"
 #include "Common/System/System.h"
 #include "Common/Data/Text/StringWriter.h"
+#include "Common/VR/PPSSPPVR.h"
 
 #include "Core/System.h"
 #include "Core/Config.h"
@@ -426,6 +427,13 @@ void GPUCommonHW::CheckConfigChanged(const DisplayLayoutConfig &config) {
 	if (g_Config.sStereoToMonoShader != stereoOutputShader_) {
 		stereoOutputShader_ = g_Config.sStereoToMonoShader;
 		renderResized_ = true;
+	}
+	// VR's stereo setting decides how many passes the frame is drawn in and how many layers its
+	// framebuffers have, and both are read off the feature flags. The pair on the big screen composes
+	// from two layers, so a game that turns stereo on keeps working without a restart.
+	if (IsVREnabled() && g_Config.bEnableStereo != vrStereoFlags_) {
+		vrStereoFlags_ = g_Config.bEnableStereo;
+		configChanged_ = true;
 	}
 	if (configChanged_) {
 		ClearCacheNextFrame();

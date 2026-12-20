@@ -54,6 +54,8 @@ bool GetVRMouseCursorRect(int *x, int *y, int *w, int *h);
 int GetVRPassesCount();
 bool IsPassthroughSupported();
 bool IsBigScreenVRMode();
+// The big screen is showing the phone's side-by-side pair, so each eye reads half of the same layer.
+bool IsVRBigScreenSBS();
 bool IsFlatVRGame();
 bool IsFlatVRScene();
 bool IsGameVRScene();

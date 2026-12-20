@@ -26,6 +26,7 @@
 #include "Common/System/Display.h"
 #include "Common/System/NativeApp.h"
 #include "Common/System/System.h"
+#include "Common/VR/PPSSPPVR.h"
 #include "Common/UI/PopupScreens.h"
 #include "Common/UI/ScreenManager.h"
 #include "Common/UI/View.h"
@@ -270,9 +271,11 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	// Multiview is what the offset needs, and only the Vulkan backend has it at the moment.
 	if (draw->GetDeviceCaps().multiViewSupported) {
 		page->Header({ I18NCat::GRAPHICS, "Stereoscopic 3D" });
+		// VR's own stereo setting draws the same separation on its big screen, so the numbers apply there too.
+		const auto stereoWanted = []() { return g_Config.bStereoRendering || (IsVREnabled() && g_Config.bEnableStereo); };
 		page->Setting(&g_Config.bStereoRendering);
-		page->Setting(&g_Config.fStereoSeparation).Enabled(&g_Config.bStereoRendering);
-		page->Setting(&g_Config.fStereoConvergence).Enabled(&g_Config.bStereoRendering);
+		page->Setting(&g_Config.fStereoSeparation).EnabledFunc(stereoWanted);
+		page->Setting(&g_Config.fStereoConvergence).EnabledFunc(stereoWanted);
 		page->Setting(&g_Config.bStereoSwapEyes).Enabled(&g_Config.bStereoRendering);
 		page->Setting(&g_Config.bStereoFullWidth).Enabled(&g_Config.bStereoRendering);
 		// Global, and left enabled so it can be turned on before stereo is, in the main menu.

@@ -17,6 +17,7 @@
 #include "Common/Input/KeyCodes.h"
 
 #include "Common/Math/lin/matrix4x4.h"
+#include "Common/Log.h"
 
 // The deps below need to be inverted, or we need to move this file (probably better)
 
@@ -518,6 +519,12 @@ VR rendering integration
 ================================================================================
 */
 
+// The big screen can only take a pair split down the middle, so only that layout goes on it.
+// GetStereoOutputLayout() (GPU/Common/PresentationCommon.cpp) is the same test, for the presentation.
+static bool IsSideBySideStereoLayout() {
+	return g_Config.sStereoToMonoShader == "SideBySide";
+}
+
 bool StartVRRender() {
 #ifndef __LIBRETRO__
 	if (!VR_GetConfig(VR_CONFIG_VIEWPORT_VALID)) {
@@ -569,7 +576,13 @@ bool StartVRRender() {
 		// Decide if the scene is 3D or not
 		VR_SetConfigFloat(VR_CONFIG_CANVAS_ASPECT, 480.0f / 272.0f);
 		bool vrStereo = !PSP_CoreParameter().compat.vrCompat().ForceMono && g_Config.bEnableStereo;
-		if (!IsBigScreenVRMode() && (appMode == VR_GAME_MODE)) {
+		if (vrStereo && (appMode == VR_GAME_MODE) && IsSideBySideStereoLayout()) {
+			// The pair is the phone's, drawn on the big screen: one layer holds both eyes and the
+			// compositor shows each eye its half of it. This is what stereo asks for instead of the
+			// per-eye views the immersive modes build from the head pose.
+			VR_SetConfig(VR_CONFIG_MODE, VR_MODE_SBS_SCREEN);
+			vrFlatGame = true;
+		} else if (!IsBigScreenVRMode() && (appMode == VR_GAME_MODE)) {
 			VR_SetConfig(VR_CONFIG_MODE, vrStereo ? VR_MODE_STEREO_6DOF : VR_MODE_MONO_6DOF);
 			VR_SetConfig(VR_CONFIG_REPROJECTION, IsImmersiveVRMode() ? 0 : 1);
 			vrFlatGame = false;
@@ -595,6 +608,14 @@ bool StartVRRender() {
 		// Set customizations
 		VR_SetConfigFloat(VR_CONFIG_CANVAS_DISTANCE, !IsBigScreenVRMode() && (appMode == VR_GAME_MODE) ? g_Config.fCanvas3DDistance : g_Config.fCanvasDistance);
 		VR_SetConfig(VR_CONFIG_PASSTHROUGH, g_Config.bPassthrough && IsPassthroughSupported());
+
+		// Logged when it changes: which mode the frame was drawn and shown in is the first thing to
+		// check when the picture is not the one asked for.
+		static int loggedMode = -1;
+		if (loggedMode != VR_GetConfig(VR_CONFIG_MODE)) {
+			loggedMode = VR_GetConfig(VR_CONFIG_MODE);
+			INFO_LOG(Log::G3D, "VR mode: %d (scene %d, app mode %d, stereo %d, big screen %d)", loggedMode, (int)IsGameVRScene(), (int)appMode, (int)g_Config.bEnableStereo, (int)IsBigScreenVRMode());
+		}
 		return true;
 	}
 	return false;
@@ -633,10 +654,19 @@ bool IsPassthroughSupported() {
 }
 
 bool IsBigScreenVRMode() {
+	// The side-by-side screen is flat like the mono one, whatever the immersive settings say: the
+	// game's own matrices are what its picture was drawn with.
+	if (VR_GetConfig(VR_CONFIG_MODE) == VR_MODE_SBS_SCREEN) {
+		return true;
+	}
 	bool vrIncompatibleGame = PSP_CoreParameter().compat.vrCompat().ForceFlatScreen;
 	bool vrMode = (g_Config.bEnableVR || IsImmersiveVRMode()) && !vrIncompatibleGame;
 	bool vrScene = !vrFlatForced && (g_Config.bManualForceVR || (vr3DGeometryCount > 15));
 	return !vrMode || !vrScene;
+}
+
+bool IsVRBigScreenSBS() {
+	return VR_GetConfig(VR_CONFIG_MODE) == VR_MODE_SBS_SCREEN;
 }
 
 bool IsFlatVRGame() {
@@ -648,7 +678,7 @@ bool IsFlatVRScene() {
 		return false;
 	}
 	int vrMode = VR_GetConfig(VR_CONFIG_MODE);
-	return (vrMode == VR_MODE_MONO_SCREEN) || (vrMode == VR_MODE_STEREO_SCREEN);
+	return (vrMode == VR_MODE_MONO_SCREEN) || (vrMode == VR_MODE_STEREO_SCREEN) || (vrMode == VR_MODE_SBS_SCREEN);
 }
 
 bool IsGameVRScene() {
@@ -786,7 +816,7 @@ void UpdateVRViewMatrices() {
 	}
 	bool flatScreen = false;
 	int vrMode = VR_GetConfig(VR_CONFIG_MODE);
-	if ((vrMode == VR_MODE_MONO_SCREEN) || (vrMode == VR_MODE_STEREO_SCREEN)) {
+	if ((vrMode == VR_MODE_MONO_SCREEN) || (vrMode == VR_MODE_STEREO_SCREEN) || (vrMode == VR_MODE_SBS_SCREEN)) {
 		invView = XrPosef_Identity();
 		flatScreen = true;
 	}
@@ -870,9 +900,11 @@ void UpdateVRViewMatrices() {
 		float eyeM[16];
 		memcpy(eyeM, M, sizeof(eyeM));
 
-		// Stereoscopy: each eye half the IPD from the center, on opposite sides.
+		// Stereoscopy: each eye half the IPD from the center, on opposite sides. A screen moved the
+		// camera in game units, which says nothing about how much parallax the picture gets; the
+		// side-by-side screen separates the eyes in clip space instead (see the vertex shader).
 		bool vrStereo = !PSP_CoreParameter().compat.vrCompat().ForceMono && g_Config.bEnableStereo;
-		if (vrStereo && IsVREnabled()) {
+		if (vrStereo && IsVREnabled() && !flatScreen) {
 			// The eyes are apart along X, so the side follows the X mirroring, not Z's (which some games
 			// flip alone, with a camera looking down +Z).
 			// The setting is for games where that still comes out wrong.

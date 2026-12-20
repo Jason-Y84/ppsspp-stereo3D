@@ -33,6 +33,7 @@
 #include "Common/Log.h"
 #include "Common/TimeUtil.h"
 #include "Common/GPU/Vulkan/VulkanMemory.h"
+#include "Common/VR/PPSSPPVR.h"
 
 #include "GPU/GPUState.h"
 #include "GPU/Common/FragmentShaderGenerator.h"
@@ -234,6 +235,17 @@ uint64_t ShaderManagerVulkan::UpdateUniforms(bool useBufferedRendering, bool pix
 	}
 	if (gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
 		VRUpdateUniforms(&uniforms_->ub_base, &uniforms_->ub_vr, dirty);
+		if (gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO) && IsVRBigScreenSBS()) {
+			// The big screen shows the phone's pair, so the eyes are separated in clip space from the
+			// stereo settings rather than by moving the headset's cameras apart in game units.
+			const bool hwTransform = lastVSID_.Bit(VS_BIT_USE_HW_TRANSFORM);
+			const bool psWantsStereo = ShaderHunt::PsWantsStereo(lastFSID_.ToUint64());
+			const bool vsWantsStereo = ShaderHunt::VsWantsStereo(lastVSID_.ToUint64());
+			const bool psWantsFlat = ShaderHunt::PsWantsFlat(lastFSID_.ToUint64());
+			if (StereoUpdateUniforms(&uniforms_->ub_vr, lastVSID_.ToUint64(), lastFSID_.ToUint64(), hwTransform, psWantsStereo, vsWantsStereo, psWantsFlat)) {
+				dirty |= DIRTY_BASE_UNIFORMS;
+			}
+		}
 		// It rewrote the view and the VR block for this draw, so the base buffer is pushed again.
 		dirty |= DIRTY_VIEWMATRIX;
 	} else if (gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {

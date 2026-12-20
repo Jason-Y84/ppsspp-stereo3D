@@ -382,7 +382,12 @@ bool PresentationCommon::WantStereoPresentation() const {
 	// The same condition as GPU_USE_SIMPLE_STEREO_PERSPECTIVE, but read from the settings of the moment.
 	// That feature bit is worked out once, when the backend starts, which can happen before the game's
 	// own config (stereo is a per-game setting) is in effect.
-	return !IsVREnabled() && !g_Config.bForceVR && g_Config.bStereoRendering && draw_->GetDeviceCaps().multiViewSupported;
+	if (IsVREnabled()) {
+		// The big screen reads one half of one layer per eye, so the pair has to be composed into that
+		// layer here, with the stereo shader. VR's own stereo setting is what asks for it.
+		return IsVRBigScreenSBS() && draw_->GetDeviceCaps().multiViewSupported;
+	}
+	return !g_Config.bForceVR && g_Config.bStereoRendering && draw_->GetDeviceCaps().multiViewSupported;
 }
 
 // Note: called on resize and settings changes.
