@@ -854,6 +854,10 @@ static void ApplyLegacyAxisRemap(MultiInputMapping *input) {
 // TODO: Make the ini format nicer.
 void LoadFromIni(IniFile &file) {
 	RestoreDefault();
+	ApplyFromIni(file);
+}
+
+void ApplyFromIni(IniFile &file) {
 	if (!file.HasSection("ControlMapping")) {
 		return;
 	}
@@ -862,6 +866,11 @@ void LoadFromIni(IniFile &file) {
 
 	Section *controls = file.GetOrCreateSection("ControlMapping");
 	for (size_t i = 0; i < ARRAY_SIZE(psp_button_names); i++) {
+		// A button the file doesn't name keeps the mapping it already has, which for a game is the global
+		// one. An entry with an empty value says this file leaves the button unmapped.
+		if (!controls->HasKey(psp_button_names[i].name)) {
+			continue;
+		}
 		std::string value;
 		controls->Get(psp_button_names[i].name, &value);
 
@@ -889,23 +898,54 @@ void LoadFromIni(IniFile &file) {
 	UpdateNativeMenuKeys();
 }
 
+static std::string ButtonToConfigString(int key) {
+	std::vector<MultiInputMapping> keys;
+	InputMappingsFromPspButton(key, &keys, false);
+
+	std::string value;
+	for (size_t j = 0; j < keys.size(); j++) {
+		value += keys[j].ToConfigString();
+		if (j != keys.size() - 1)
+			value += ",";
+	}
+	return value;
+}
+
 void SaveToIni(IniFile &file) {
 	Section *controls = file.GetOrCreateSection("ControlMapping");
 
 	std::lock_guard<std::recursive_mutex> guard(g_controllerMapLock);
 
 	for (size_t i = 0; i < ARRAY_SIZE(psp_button_names); i++) {
-		std::vector<MultiInputMapping> keys;
-		InputMappingsFromPspButton(psp_button_names[i].key, &keys, false);
+		controls->Set(psp_button_names[i].name, ButtonToConfigString(psp_button_names[i].key), "");
+	}
+}
 
-		std::string value;
-		for (size_t j = 0; j < keys.size(); j++) {
-			value += keys[j].ToConfigString();
-			if (j != keys.size() - 1)
-				value += ",";
+void SaveOverridesToIni(IniFile &file, IniFile &globalFile) {
+	Section *controls = file.GetOrCreateSection("ControlMapping");
+	Section *globalControls = globalFile.GetSection("ControlMapping");
+
+	std::lock_guard<std::recursive_mutex> guard(g_controllerMapLock);
+
+	controls->Clear();
+	bool anyOverride = false;
+	for (size_t i = 0; i < ARRAY_SIZE(psp_button_names); i++) {
+		std::string value = ButtonToConfigString(psp_button_names[i].key);
+		std::string globalValue;
+		if (globalControls) {
+			globalControls->Get(psp_button_names[i].name, &globalValue);
 		}
-
+		// A button this game maps like the global controls keeps following them, so a change made there
+		// later still reaches this game.
+		if (value == globalValue) {
+			continue;
+		}
 		controls->Set(psp_button_names[i].name, value, "");
+		anyOverride = true;
+	}
+	if (!anyOverride) {
+		// Nothing of its own: drop the section so the game reads the global controls.
+		file.DeleteSection("ControlMapping");
 	}
 }
 

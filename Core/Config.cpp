@@ -2562,7 +2562,11 @@ bool Config::SaveGameConfig(const std::string &gameId, std::string_view titleFor
 		postShaderChain->Set(keyName, vPostShaderNames[i]);
 	}
 
-	KeyMap::SaveToIni(iniFile);
+	// Only what this game maps differently from the global controls, so the rest keep following them and
+	// a change made to the global controls still reaches this game.
+	IniFile globalControls;
+	globalControls.Load(controllerIniFilename_);
+	KeyMap::SaveOverridesToIni(iniFile, globalControls);
 	iniFile.Save(fullIniFilePath);
 
 	INFO_LOG(Log::Config, "Game-specific config saved: '%s'", fullIniFilePath.c_str());
@@ -2623,7 +2627,9 @@ bool Config::LoadGameConfig(const std::string &gameId) {
 		}
 	}
 
-	KeyMap::LoadFromIni(iniFile);
+	// On top of the global controls: a game without its own [ControlMapping] section keeps them, and one
+	// with a section overrides just the buttons it names.
+	KeyMap::ApplyFromIni(iniFile);
 
 	if (!appendedConfigFileName_.ToString().empty() &&
 		std::find(appendedConfigUpdatedGames_.begin(), appendedConfigUpdatedGames_.end(), gameId) == appendedConfigUpdatedGames_.end()) {

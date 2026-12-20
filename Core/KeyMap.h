@@ -213,6 +213,11 @@ namespace KeyMap {
 
 	void LoadFromIni(IniFile &iniFile);
 	void SaveToIni(IniFile &iniFile);
+	// Applies the [ControlMapping] section on top of what is loaded, so a game that has one overrides
+	// those buttons and keeps the global ones for the rest.
+	void ApplyFromIni(IniFile &iniFile);
+	// Writes only the buttons mapped differently from the global file, so the rest keep following it.
+	void SaveOverridesToIni(IniFile &iniFile, IniFile &globalIniFile);
 	void ClearAllMappings();
 	void DeleteNthMapping(int key, int number);
 
