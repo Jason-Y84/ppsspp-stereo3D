@@ -1364,6 +1364,21 @@ void NativeShutdownGraphics(GraphicsContext *graphicsContext) {
 
 static void SendMouseDeltaAxis();
 
+// Logged when it changes, to compare against the "Stereo output:" line the presentation logs.
+static void LogStereoUIViews(int views, const Bounds &view0, bool keepEyeAspect) {
+	static int lastViews = 0;
+	static bool lastKeepAspect = false;
+	static Bounds lastView;
+	if (views != lastViews || view0.x != lastView.x || view0.w != lastView.w || view0.h != lastView.h || keepEyeAspect != lastKeepAspect) {
+		INFO_LOG(Log::G3D, "Stereo UI views: %d, %s %.0fx%.0f dp at %.0f,%.0f of %dx%d dp, %s", views,
+			views > 1 ? "each eye" : "one copy", view0.w, view0.h, view0.x, view0.y, g_display.dp_xres, g_display.dp_yres,
+			keepEyeAspect ? "at the eye's width" : "filling the eye");
+		lastViews = views;
+		lastView = view0;
+		lastKeepAspect = keepEyeAspect;
+	}
+}
+
 // The UI is drawn once per eye when the game is rendered stereoscopically, so the menus are usable with
 // the glasses on instead of straddling the middle of the output. Each eye gets the part of the screen the
 // game picture has there, so the UI matches it whether the game is laid out full-width or not. A combining
@@ -1372,7 +1387,21 @@ static void SendMouseDeltaAxis();
 static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph, bool *keepAspect) {
 	*anaglyph = false;
 	*keepAspect = false;
-	if (!g_Config.bStereoRendering || !g_Config.bStereoUI || IsVREnabled())
+	if (IsVREnabled()) {
+		// The big screen's pair is one layer with each eye's picture in half of it, so the UI follows the
+		// split the phone's stereo output makes: one copy squeezed into each half, over that eye's picture.
+		// Drawn once instead, every half would carry the middle of the menus. Any other VR mode has the
+		// eyes apart in the layers themselves and keeps a single copy.
+		if (!IsVRBigScreenSBS()) {
+			return 1;
+		}
+		const float halfWidth = g_display.dp_xres * 0.5f;
+		*view0 = Bounds(0.0f, 0.0f, halfWidth, g_display.dp_yres);
+		*view1 = Bounds(halfWidth, 0.0f, halfWidth, g_display.dp_yres);
+		LogStereoUIViews(2, *view0, false);
+		return 2;
+	}
+	if (!g_Config.bStereoRendering || !g_Config.bStereoUI)
 		return 1;
 	// Same requirement as the stereo rendering itself.
 	if (!g_draw || !g_draw->GetDeviceCaps().multiViewSupported)
@@ -1404,18 +1433,7 @@ static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph, boo
 	*view1 = eyes[1];
 	*keepAspect = keepEyeAspect;
 
-	// Logged when it changes, to compare against the "Stereo output:" line the presentation logs.
-	static int lastViews = 0;
-	static bool lastKeepAspect = false;
-	static Bounds lastView;
-	if (views != lastViews || view0->x != lastView.x || view0->w != lastView.w || view0->h != lastView.h || keepEyeAspect != lastKeepAspect) {
-		INFO_LOG(Log::G3D, "Stereo UI views: %d, %s %.0fx%.0f dp at %.0f,%.0f of %dx%d dp, %s", views,
-			views > 1 ? "each eye" : "one copy", view0->w, view0->h, view0->x, view0->y, g_display.dp_xres, g_display.dp_yres,
-			keepEyeAspect ? "at the eye's width" : "filling the eye");
-		lastViews = views;
-		lastView = *view0;
-		lastKeepAspect = keepEyeAspect;
-	}
+	LogStereoUIViews(views, *view0, keepEyeAspect);
 	return views;
 }
 
