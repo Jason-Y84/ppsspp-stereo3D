@@ -1650,9 +1650,9 @@ static constexpr ConfigSetting vrSettings[] = {
 		.Label(I18NCat::VR, "Distance to 3D scenes when VR disabled").Range(1.0f, 15.0f, 1.0f),
 	ConfigSetting("VRScreenDistance", SETTING(g_Config, fVRScreenDistance), 2.0f, CfgFlag::PER_GAME)
 		.Label(I18NCat::VR, "Big screen distance").Range(0.5f, 8.0f, 0.1f).Units("m"),
-	ConfigSetting("VRScreenWidth", SETTING(g_Config, iVRScreenWidth), 60, CfgFlag::PER_GAME)
-		.Label(I18NCat::VR, "Big screen width").Range(20, 150, 5).Units("°"),
-	ConfigSetting("VRScreenCurvature", SETTING(g_Config, iVRScreenCurvature), 50, CfgFlag::PER_GAME)
+	ConfigSetting("VRScreenSize", SETTING(g_Config, iVRScreenSize), 100, CfgFlag::PER_GAME)
+		.Label(I18NCat::VR, "Big screen size").Range(30, 300, 10).Units("%"),
+	ConfigSetting("VRScreenCurvature", SETTING(g_Config, iVRScreenCurvature), 100, CfgFlag::PER_GAME)
 		.Label(I18NCat::VR, "Big screen curvature").Range(0, 100, 5).Units("%"),
 	ConfigSetting("VRFieldOfView", SETTING(g_Config, fFieldOfViewPercentage), 100.0f, CfgFlag::PER_GAME)
 		.Label(I18NCat::VR, "Field of view scale").Range(100.0f, 200.0f, 10.0f).Units("% of native FoV"),

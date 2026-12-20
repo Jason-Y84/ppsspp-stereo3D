@@ -537,21 +537,19 @@ void VR_FinishFrame( engine_t* engine ) {
 		XrQuaternionf pitch = XrQuaternionf_CreateFromVectorAngle({1, 0, 0}, -menuPitch);
 		XrQuaternionf yaw = XrQuaternionf_CreateFromVectorAngle({0, 1, 0}, menuYaw);
 
-		// The screen's shape, worked out from the width it should cover and its bend over in PPSSPPVR.
-		float screenRadius = VR_GetConfigFloat(VR_CONFIG_CANVAS_RADIUS);
+		// The screen is a piece of a cylinder: the width is how long its surface is, the sweep is how
+		// much of a circle that length covers, and the radius follows. A half circle of 2*pi metres is
+		// the 2 m radius the screen had before it was adjustable.
+		float screenWidth = VR_GetConfigFloat(VR_CONFIG_CANVAS_WIDTH);
 		float screenSweep = VR_GetConfigFloat(VR_CONFIG_CANVAS_SWEEP);
-		float aspectScale = VR_GetConfigFloat(VR_CONFIG_CANVAS_ASPECT_SCALE);
-		if (screenRadius < 0.01f) {
-			screenRadius = 2.0f;
+		if (screenWidth < 0.1f) {
+			screenWidth = (float)(2.0 * M_PI);
 		}
 		if (screenSweep < 0.02f) {
 			screenSweep = 0.02f;
 		}
 		if (screenSweep > (float)M_PI) {
 			screenSweep = (float)M_PI;
-		}
-		if (aspectScale < 0.01f) {
-			aspectScale = 1.0f;
 		}
 
 		// Setup the cylinder layer
@@ -567,9 +565,9 @@ void VR_FinishFrame( engine_t* engine ) {
 		cylinder_layer.subImage.imageArrayIndex = 0;
 		cylinder_layer.pose.orientation = XrQuaternionf_Multiply(pitch, yaw);
 		cylinder_layer.pose.position = pos;
-		cylinder_layer.radius = screenRadius;
+		cylinder_layer.radius = screenWidth / screenSweep;
 		cylinder_layer.centralAngle = screenSweep;
-		cylinder_layer.aspectRatio = VR_GetConfigFloat(VR_CONFIG_CANVAS_ASPECT) * aspectScale;
+		cylinder_layer.aspectRatio = VR_GetConfigFloat(VR_CONFIG_CANVAS_ASPECT);
 		if (headTracking && !reprojection) {
 			float width = (float)engine->appState.ViewConfigurationView[0].recommendedImageRectWidth;
 			float height = (float)engine->appState.ViewConfigurationView[0].recommendedImageRectHeight;

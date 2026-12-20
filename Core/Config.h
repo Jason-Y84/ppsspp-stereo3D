@@ -742,7 +742,7 @@ public:
 	float fCameraPitch;
 	float fCanvas3DDistance;
 	float fVRScreenDistance;
-	int iVRScreenWidth;
+	int iVRScreenSize;
 	int iVRScreenCurvature;
 	float fFieldOfViewPercentage;
 	float fHeadUpDisplayScale;

@@ -627,38 +627,23 @@ bool StartVRRender() {
 		float canvasDistance = (appMode == VR_GAME_MODE && !IsBigScreenVRMode()) ? g_Config.fCanvas3DDistance : (screenDistance + 1.0f) * 4.0f;
 		VR_SetConfigFloat(VR_CONFIG_CANVAS_DISTANCE, canvasDistance);
 
-		// The screen's shape comes from how wide it should look and how much it bends. The width is kept
-		// as an angle, so bending the screen lengthens the surface instead of widening the picture: the
-		// ends have to reach the same angle. Past a point they would wrap behind the head before getting
-		// there, so the bend is capped against the width.
-		const float halfAngle = ToRadians(clampFloat((float)g_Config.iVRScreenWidth, 10.0f, 170.0f) * 0.5f);
-		float sweep = 3.14159f * (clampFloat((float)g_Config.iVRScreenCurvature, 0.0f, 100.0f) / 100.0f);
-		const float maxSweep = 4.0f * atanf(0.7f / tanf(halfAngle));
-		if (sweep > maxSweep) {
-			sweep = maxSweep;
-		}
-		if (sweep < 0.02f) {
-			sweep = 0.02f;
-		}
-		const float flatWidth = 2.0f * tanf(halfAngle) * screenDistance;
-		const float surfaceWidth = flatWidth / (1.0f - tanf(halfAngle) * tanf(sweep * 0.25f));
-		const float radius = surfaceWidth / (2.0f * sinf(sweep * 0.5f));
-		VR_SetConfigFloat(VR_CONFIG_CANVAS_RADIUS, radius);
+		// The screen's surface length and how much of a circle it wraps, which the compositor turns into
+		// a radius. A half circle of 2*pi metres is the 2 m radius the screen had before.
+		const float surfaceWidth = 6.28318f * (clampFloat((float)g_Config.iVRScreenSize, 10.0f, 400.0f) / 100.0f);
+		const float sweep = 3.14159f * (clampFloat((float)g_Config.iVRScreenCurvature, 0.0f, 100.0f) / 100.0f);
+		VR_SetConfigFloat(VR_CONFIG_CANVAS_WIDTH, surfaceWidth);
 		VR_SetConfigFloat(VR_CONFIG_CANVAS_SWEEP, sweep);
-		// The surface gets longer as it bends, so its height has to grow with it to keep the same height
-		// in view.
-		VR_SetConfigFloat(VR_CONFIG_CANVAS_ASPECT_SCALE, surfaceWidth / flatWidth);
 		VR_SetConfig(VR_CONFIG_PASSTHROUGH, g_Config.bPassthrough && IsPassthroughSupported());
 
 		// Logged when it changes: these numbers are what a report about the screen's shape needs.
 		static float loggedDistance = -1.0f;
-		static float loggedRadius = -1.0f;
+		static float loggedWidth = -1.0f;
 		static float loggedSweep = -1.0f;
-		if (screenDistance != loggedDistance || radius != loggedRadius || sweep != loggedSweep) {
+		if (screenDistance != loggedDistance || surfaceWidth != loggedWidth || sweep != loggedSweep) {
 			loggedDistance = screenDistance;
-			loggedRadius = radius;
+			loggedWidth = surfaceWidth;
 			loggedSweep = sweep;
-			INFO_LOG(Log::G3D, "VR screen: %.2f m away, %d deg wide, bend %.2f rad, radius %.2f m", screenDistance, g_Config.iVRScreenWidth, sweep, radius);
+			INFO_LOG(Log::G3D, "VR screen: %.2f m away, %.2f m across, bend %.2f rad, radius %.2f m", screenDistance, surfaceWidth, sweep, surfaceWidth / (sweep > 0.02f ? sweep : 0.02f));
 		}
 
 		// Logged when it changes: which mode the frame was drawn and shown in is the first thing to
