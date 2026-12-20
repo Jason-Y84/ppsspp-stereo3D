@@ -213,6 +213,18 @@ $env:ANDROID_SDK_ROOT="D:\android-tools\sdk"
   build. They should come back with the same contents; if they show up in `git status`, the values
   changed and need restoring before the commit.
 
+### Building iOS (this fork)
+
+iOS is built only in CI (`.github/workflows/manual_generate_ipa.yml`, `gh workflow run
+manual_generate_ipa.yml --ref master`), so **trigger it only after the change has been verified working
+on Windows or Android.** The platforms share the code, so an unverified change usually needs a fix and
+another build, and each macOS run both spends the free plan's Actions minutes and waits in a queue that
+is often 15+ minutes deep. Cancel a run that is still queued when its code turns out to be wrong.
+
+When several iOS-only fixes are pending, put them in one build rather than one build each. Only go
+straight to iOS when the change is iOS-only and has to be seen there (Metal shader translation, a crash
+report from a device, the on-device UI).
+
 UWP, the legacy Android NDK build and the libretro core have their own build systems.
 
 ## Testing
