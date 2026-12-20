@@ -1464,6 +1464,18 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 	CardboardSettings cardboardSettings;
 	GetCardboardSettings(config, output, &cardboardSettings);
 	const bool cardboardStereo = cardboardSettings.enabled && useStereo;
+	{
+		// Logged when it changes: the eye size is a setting, and a stale one is the first thing to rule out
+		// when a headset shows a picture that does not fill its half.
+		static float lastCardboardWidth = -1.0f;
+		if (cardboardSettings.enabled && cardboardSettings.screenWidth != lastCardboardWidth) {
+			lastCardboardWidth = cardboardSettings.screenWidth;
+			INFO_LOG(Log::G3D, "Cardboard eyes: %.0fx%.0f each, at x %.0f and %.0f, y %.0f, of %dx%d, stereo %d",
+				cardboardSettings.screenWidth, cardboardSettings.screenHeight, cardboardSettings.leftEyeXPosition,
+				cardboardSettings.rightEyeXPosition, cardboardSettings.screenYPosition, output.pixelWidth, output.pixelHeight,
+				(int)cardboardStereo);
+		}
+	}
 
 	if (stereoPostShader) {
 		// The chain ran once per eye and both quads are already in the vertex buffer, in NDC and with the

@@ -94,7 +94,9 @@ struct DisplayLayoutConfig : public ConfigBlock {
 
 	// Deprecated
 	bool bEnableCardboardVR = false; // Cardboard Master Switch
-	int iCardboardScreenSize = 50; // Screen Size (in %)
+	// How much of its half of the screen each eye's picture fills. 100 fills that half, which is what a
+	// headset needs: each eye sees the whole game frame at the width of its half, letterboxed above and below.
+	int iCardboardScreenSize = 100; // Screen Size (in %)
 	int iCardboardXShift = 0; // X-Shift of Screen (in %)
 	int iCardboardYShift = 0; // Y-Shift of Screen (in %)
 	bool bImmersiveMode = true;  // Mode on Android Kitkat 4.4 and later that hides the back button etc.
