@@ -50,11 +50,14 @@ public:
 
 	// Stereoscopic output draws the UI once per eye, each laid out for one eye's part of the output. The
 	// platform layer passes the part of the screen each eye gets (in dp, normally two halves of the game
-	// picture); 1 view is the normal full-screen case.
-	void SetUIStereoViews(int views, const Bounds &view0, const Bounds &view1) {
+	// picture); 1 view is the normal full-screen case. With keepEyeAspect, that part holds the whole picture
+	// at its width and the UI goes in the same shape rather than filling it; cardboard sets this, since its
+	// eyes are tall rectangles holding a letterboxed picture.
+	void SetUIStereoViews(int views, const Bounds &view0, const Bounds &view1, bool keepEyeAspect) {
 		uiStereoViews_ = views;
 		uiViewBounds_[0] = view0;
 		uiViewBounds_[1] = view1;
+		uiViewKeepAspect_ = keepEyeAspect;
 	}
 	int UIStereoViews() const { return uiStereoViews_; }
 	const Bounds &GetUIViewBounds(int view) const { return uiViewBounds_[view]; }
@@ -66,6 +69,8 @@ public:
 	// which puts the full-output state back.
 	void BeginUIView(int view);
 	void EndUIView();
+	// The part of one view the UI is drawn in, and the space touch comes back in when it lands there.
+	Bounds UIViewContent(int view) const;
 
 	void deviceLost();
 	void deviceRestored(Draw::DrawContext *draw);
@@ -124,6 +129,7 @@ private:
 	Draw::DrawContext *draw_ = nullptr;
 	int uiStereoViews_ = 1;
 	Bounds uiViewBounds_[2];
+	bool uiViewKeepAspect_ = false;
 	bool uiAnaglyph_ = false;
 
 	const Screen *dialogFinished_ = nullptr;

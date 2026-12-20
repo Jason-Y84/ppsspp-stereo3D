@@ -1369,8 +1369,9 @@ static void SendMouseDeltaAxis();
 // game picture has there, so the UI matches it whether the game is laid out full-width or not. A combining
 // stereo shader (anaglyph) is one picture that both eyes read, so there is nothing to split: it keeps the
 // single copy, drawn through that colour split, which is what *anaglyph reports.
-static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph) {
+static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph, bool *keepAspect) {
 	*anaglyph = false;
+	*keepAspect = false;
 	if (!g_Config.bStereoRendering || !g_Config.bStereoUI || IsVREnabled())
 		return 1;
 	// Same requirement as the stereo rendering itself.
@@ -1396,19 +1397,24 @@ static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph) {
 	// out full-width, and otherwise where the PSP's 480x272 goes, exactly as the presentation works it out.
 	const DisplayLayoutConfig &config = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
 	Bounds eyes[2];
+	bool keepEyeAspect = false;
 	const int views = CalculateStereoUIViews(config, PrimaryOutputParams(g_display.pixel_xres, g_display.pixel_yres),
-		g_display.dpi_scale_x, g_display.dpi_scale_y, eyes);
+		g_display.dpi_scale_x, g_display.dpi_scale_y, eyes, &keepEyeAspect);
 	*view0 = eyes[0];
 	*view1 = eyes[1];
+	*keepAspect = keepEyeAspect;
 
 	// Logged when it changes, to compare against the "Stereo output:" line the presentation logs.
 	static int lastViews = 0;
+	static bool lastKeepAspect = false;
 	static Bounds lastView;
-	if (views != lastViews || view0->x != lastView.x || view0->w != lastView.w || view0->h != lastView.h) {
-		INFO_LOG(Log::G3D, "Stereo UI views: %d, %s %.0fx%.0f dp at %.0f,%.0f of %dx%d dp", views,
-			views > 1 ? "each eye" : "one copy", view0->w, view0->h, view0->x, view0->y, g_display.dp_xres, g_display.dp_yres);
+	if (views != lastViews || view0->x != lastView.x || view0->w != lastView.w || view0->h != lastView.h || keepEyeAspect != lastKeepAspect) {
+		INFO_LOG(Log::G3D, "Stereo UI views: %d, %s %.0fx%.0f dp at %.0f,%.0f of %dx%d dp, %s", views,
+			views > 1 ? "each eye" : "one copy", view0->w, view0->h, view0->x, view0->y, g_display.dp_xres, g_display.dp_yres,
+			keepEyeAspect ? "at the eye's width" : "filling the eye");
 		lastViews = views;
 		lastView = *view0;
+		lastKeepAspect = keepEyeAspect;
 	}
 	return views;
 }
@@ -1516,8 +1522,9 @@ void NativeFrame(GraphicsContext *graphicsContext) {
 	// Stereoscopic output puts one eye's image in each half of the output, so the UI follows it.
 	Bounds view0, view1;
 	bool anaglyph;
-	const int views = StereoscopicUIViews(&view0, &view1, &anaglyph);
-	g_screenManager->SetUIStereoViews(views, view0, view1);
+	bool keepAspect;
+	const int views = StereoscopicUIViews(&view0, &view1, &anaglyph, &keepAspect);
+	g_screenManager->SetUIStereoViews(views, view0, view1, keepAspect);
 	g_screenManager->SetUIAnaglyph(anaglyph);
 
 	g_screenManager->ProcessScreenSwitches();

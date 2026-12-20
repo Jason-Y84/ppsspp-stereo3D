@@ -246,10 +246,13 @@ StereoOutputLayout GetStereoOutputLayout() {
 
 static void CalculateCardboardEyeRects(const DisplayLayoutConfig &config, const OutputParams &output, FRect *eyes);
 
-int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, float dpScaleX, float dpScaleY, Bounds *views) {
+int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, float dpScaleX, float dpScaleY, Bounds *views, bool *keepEyeAspect) {
+	*keepEyeAspect = false;
 	// Cardboard places the two eyes itself, at rects the size and shift settings move, so the UI goes into
 	// those rects: one copy per eye, over that eye's picture, and the stereo layout setting does not apply.
+	// The picture only fills the eye's width there, so the UI keeps its shape instead of filling the rect.
 	if (config.bEnableCardboardVR) {
+		*keepEyeAspect = true;
 		FRect eyes[2];
 		CalculateCardboardEyeRects(config, output, eyes);
 		for (int i = 0; i < 2; i++) {
@@ -1476,7 +1479,7 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 			INFO_LOG(Log::G3D, "Cardboard eyes: %.0fx%.0f each, at x %.0f and %.0f, y %.0f, of %dx%d, stereo %d, rotation %d, dp %.0fx%.0f, rect %.0fx%.0f at %.0f,%.0f",
 				cardboardSettings.screenWidth, cardboardSettings.screenHeight, cardboardSettings.leftEyeXPosition,
 				cardboardSettings.rightEyeXPosition, cardboardSettings.screenYPosition, output.pixelWidth, output.pixelHeight,
-				(int)cardboardStereo, (int)g_display.rotation, g_display.dp_xres, g_display.dp_yres,
+				(int)cardboardStereo, (int)g_display.rotation, (float)g_display.dp_xres, (float)g_display.dp_yres,
 				rc_.w, rc_.h, rc_.x, rc_.y);
 		}
 	}

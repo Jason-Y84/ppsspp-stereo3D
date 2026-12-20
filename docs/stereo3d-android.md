@@ -222,6 +222,9 @@ vec4 outPos = mul(u_proj, viewPos);
   做缩放+平移），不动 viewport；`UIContext::SetViewRect()` 让 scissor 收在本眼视图内并按同样的比例缩放
   （逻辑像素坐标，由渲染管理器统一处理显示旋转）。`EmuScreen::renderUI()` 与 `UIScreen::render()` 按视图
   数各画一遍，所以游戏内菜单、设置页、游戏浏览器、OSD 都是每眼一份。布局只做一次，两眼共用。
+- 纸板 VR 是例外：每眼矩形是竖的，游戏画面只按**眼宽**铺、上下留黑边，所以 UI 也用同一个缩放系数铺到
+  眼宽并上下居中（`keepEyeAspect`，由 `CalculateStereoUIViews()` 给出），而不是拉满眼高——拉满需要两个
+  轴不同比例，字会被横向压扁，背景封面图也会被拉成竖的。
 - 输入：`ScreenManager::ProcessInputEvent()` 把触摸按所在半边反算（减偏移、除以同样的挤压比例），两半都能点。
 - 限制：只拆左右（SBS）和上下（TAB）两种。`RedBlue` 这类把两眼合成一张图的 shader 例外：没有两半可拆，
   UI 仍是原位的一份（0 深度，盒子里的菜单不该有视差），但改走假红蓝的配色：`thin3d` 新增
