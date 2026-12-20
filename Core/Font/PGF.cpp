@@ -34,6 +34,26 @@ static bool isJPCSPFont(const char *fontName) {
 	return !strcmp(fontName, "Liberation Sans") || !strcmp(fontName, "Liberation Serif") || !strcmp(fontName, "Sazanami") || !strcmp(fontName, "UnDotum") || !strcmp(fontName, "Microsoft YaHei");
 }
 
+// The font to ask for characters the font in use has no glyph for: the firmware's jpn0 only carries
+// the characters the PSP itself drew, while our bundled one has the Chinese a translated game uses.
+static const PGF *g_fallbackPGF = nullptr;
+static PGF *(*g_fallbackProvider)() = nullptr;
+
+void PGF::SetFallbackProvider(PGF *(*provider)()) {
+	g_fallbackProvider = provider;
+}
+
+// Null when there is nothing to fall back to, or when this font is already it.
+static const PGF *GlyphFallbackPGF(const PGF *font) {
+	if (!g_fallbackPGF && g_fallbackProvider) {
+		g_fallbackPGF = g_fallbackProvider();
+	}
+	if (!g_fallbackPGF || g_fallbackPGF == font) {
+		return nullptr;
+	}
+	return g_fallbackPGF;
+}
+
 // Gets a number of bits from an offset.
 static int getBits(int numBits, const u8 *buf, size_t pos) {
 	_dbg_assert_msg_(numBits <= 32, "Unable to return more than 32 bits, %d requested", numBits);
@@ -372,6 +392,10 @@ bool PGF::GetCharInfo(int charCode, PGFCharInfo *charInfo, int altCharCode, int 
 	memset(charInfo, 0, sizeof(*charInfo));
 
 	if (!GetCharGlyph(charCode, glyphType, glyph)) {
+		// Ask the fallback before settling for the alternate character, which is usually a '?'.
+		if (const PGF *fallback = GlyphFallbackPGF(this)) {
+			return fallback->GetCharInfo(charCode, charInfo, altCharCode, glyphType);
+		}
 		if (charCode < firstGlyph) {
 			// Character not in font, return zeroed charInfo as on real PSP.
 			return false;
@@ -621,6 +645,11 @@ static u32 GlyphBufferExtent(const GlyphImage *image) {
 void PGF::DrawCharacter(const GlyphImage *image, int clipX, int clipY, int clipWidth, int clipHeight, int charCode, int altCharCode, int glyphType) const {
 	Glyph glyph;
 	if (!GetCharGlyph(charCode, glyphType, glyph)) {
+		// Same as GetCharInfo: a missing character comes from the fallback rather than the alternate.
+		if (const PGF *fallback = GlyphFallbackPGF(this)) {
+			fallback->DrawCharacter(image, clipX, clipY, clipWidth, clipHeight, charCode, altCharCode, glyphType);
+			return;
+		}
 		if (charCode < firstGlyph) {
 			// Don't draw anything if the character is before the first available glyph.
 			return;

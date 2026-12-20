@@ -993,6 +993,9 @@ static bool InstallFontsFromDiscUpdater() {
 	return true;
 }
 
+// The font we loaded out of our own assets, if jpn0 came from there rather than the firmware.
+static Font *g_bundledJpn0 = nullptr;
+
 static void __LoadInternalFonts() {
 	if (internalFonts.size()) {
 		// Fonts already loaded.
@@ -1032,6 +1035,7 @@ static void __LoadInternalFonts() {
 		const FontRegistryEntry &entry = fontRegistry[i];
 		std::vector<u8> buffer;
 		bool bufferRead = false;
+		bool fromAssets = false;
 
 		std::string fontFilename = gameFontPath + entry.fileName;
 		bufferRead = pspFileSystem.ReadEntireFile(fontFilename, buffer, true) >= 0;
@@ -1050,17 +1054,44 @@ static void __LoadInternalFonts() {
 			// No override, let's read fonts from assets from VFS.
 			fontFilename = std::string("flash0/font/") + entry.fileName;
 			bufferRead = g_VFS.ReadFileInto(fontFilename, &buffer);
+			fromAssets = bufferRead;
 		}
 
 		if (bufferRead) {
 			DEBUG_LOG(Log::sceFont, "Loading internal font %s (%i bytes)", fontFilename.c_str(), (int)buffer.size());
 			internalFonts.push_back(new Font(buffer, entry));
+			if (fromAssets && !strcmp(entry.fileName, "jpn0.pgf")) {
+				g_bundledJpn0 = internalFonts.back();
+			}
 
 			DEBUG_LOG(Log::sceFont, "Loaded font %s", fontFilename.c_str());
 		} else if (!entry.ignoreIfMissing) {
 			WARN_LOG(Log::sceFont, "Font file not found: %s", fontFilename.c_str());
 		}
 	}
+}
+
+// Our bundled fonts carry the Chinese characters a translated game draws and the firmware's jpn0
+// never had, so a glyph the font in use lacks comes from here. Only loaded when one is missing.
+static Font *g_glyphFallback = nullptr;
+
+static PGF *LoadGlyphFallback() {
+	Font *font = g_glyphFallback ? g_glyphFallback : g_bundledJpn0;
+	if (!font) {
+		std::vector<u8> buffer;
+		if (!g_VFS.ReadFileInto("flash0/font/jpn0.pgf", &buffer)) {
+			WARN_LOG(Log::sceFont, "No bundled font to take missing glyphs from");
+			return nullptr;
+		}
+		for (const FontRegistryEntry &entry : fontRegistry) {
+			if (!strcmp(entry.fileName, "jpn0.pgf")) {
+				font = g_glyphFallback = new Font(buffer, entry);
+				INFO_LOG(Log::sceFont, "Loaded the bundled font for glyphs the font in use lacks (%d bytes)", (int)buffer.size());
+				break;
+			}
+		}
+	}
+	return font ? font->GetPGF() : nullptr;
 }
 
 int GetInternalFontIndex(Font *font) {
@@ -1078,6 +1109,7 @@ void __FontInit() {
 	actionPostOpenAllocCallback = __KernelRegisterActionType(PostOpenAllocCallback::Create);
 	actionPostCharInfoAllocCallback = __KernelRegisterActionType(PostCharInfoAllocCallback::Create);
 	actionPostCharInfoFreeCallback = __KernelRegisterActionType(PostCharInfoFreeCallback::Create);
+	PGF::SetFallbackProvider(&LoadGlyphFallback);
 }
 
 void __FontShutdown() {

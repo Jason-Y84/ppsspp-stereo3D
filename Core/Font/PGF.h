@@ -268,6 +268,11 @@ public:
 	void GetFontInfo(PGFFontInfo *fi) const;
 	void DrawCharacter(const GlyphImage *image, int clipX, int clipY, int clipWidth, int clipHeight, int charCode, int altCharCode, int glyphType) const;
 
+	// A font to ask for characters this one has no glyph for. Translated games use characters the
+	// firmware's fonts never had; our bundled ones have them. The provider is called the first time a
+	// glyph is missing, so a game that never needs it doesn't load the fallback.
+	static void SetFallbackProvider(PGF *(*provider)());
+
 	void DoState(PointerWrap &p);
 
 	PGFHeader header;
