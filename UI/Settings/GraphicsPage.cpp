@@ -134,6 +134,7 @@ static void BuildCardboardVRPage(SettingsPage *page) {
 	DisplayLayoutConfig &config = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
 
 	page->Setting(&config.bEnableCardboardVR);
+	// The size is a zoom on each eye's full-width picture, not a choice between full and half width.
 	page->Setting(&config.iCardboardScreenSize).Enabled(&config.bEnableCardboardVR);
 	page->Setting(&config.iCardboardXShift).Enabled(&config.bEnableCardboardVR);
 	page->Setting(&config.iCardboardYShift).Enabled(&config.bEnableCardboardVR);

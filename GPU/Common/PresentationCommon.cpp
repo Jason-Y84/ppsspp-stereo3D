@@ -293,6 +293,9 @@ bool PresentationCommon::UseCardboard(const DisplayLayoutConfig &config) const {
 }
 
 static void CalculateCardboardEyeRects(const DisplayLayoutConfig &config, const OutputParams &output, FRect *eyes) {
+	// Each eye gets the whole game frame, laid out at the full width of its half of the screen and left at
+	// the 480:272 shape, so the black bars are above and below. The size setting zooms that full-width
+	// picture down inside the eye; it is not what decides whether the eye is full width.
 	const float scale = config.iCardboardScreenSize / 100.0f;
 	const float width = output.pixelWidth / 2.0f * scale;
 	const float height = output.pixelHeight * scale;
