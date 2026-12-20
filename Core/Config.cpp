@@ -1653,7 +1653,7 @@ static constexpr ConfigSetting vrSettings[] = {
 	ConfigSetting("VRScreenSize", SETTING(g_Config, iVRScreenSize), 100, CfgFlag::PER_GAME)
 		.Label(I18NCat::VR, "Big screen size").Range(30, 300, 10).Units("%"),
 	ConfigSetting("VRScreenCurvature", SETTING(g_Config, iVRScreenCurvature), 100, CfgFlag::PER_GAME)
-		.Label(I18NCat::VR, "Big screen curvature").Range(0, 100, 5).Units("%"),
+		.Label(I18NCat::VR, "Screen curvature").Range(0, 100, 5).Units("%"),
 	ConfigSetting("VRFieldOfView", SETTING(g_Config, fFieldOfViewPercentage), 100.0f, CfgFlag::PER_GAME)
 		.Label(I18NCat::VR, "Field of view scale").Range(100.0f, 200.0f, 10.0f).Units("% of native FoV"),
 	ConfigSetting("VRHeadUpDisplayScale", SETTING(g_Config, fHeadUpDisplayScale), 0.3f, CfgFlag::PER_GAME)
