@@ -619,14 +619,21 @@ bool StartVRRender() {
 		// The last frame is done on the render thread, so its steps are too.
 		vrCompat[VR_COMPAT_FBO_CLEAR] = false;
 
-		// The screen's width along its surface is the size, and the bend only changes the radius it
-		// curves on, so the width never changes as it bends: only its ends move round. A half circle is
-		// the tightest this width can bend, and 16 m reads as flat.
-		const float arc = 6.28318f * (clampFloat((float)g_Config.iVRScreenSize, 10.0f, 400.0f) / 100.0f);
-		const float tightRadius = arc / 3.14159f;
-		const float bend = clampFloat((float)g_Config.iVRScreenCurvature, 0.0f, 100.0f) / 100.0f;
-		const float radius = tightRadius + (16.0f - tightRadius) * (1.0f - bend);
+		// The screen hangs where the size setting puts it, and the bend only takes its ends round towards
+		// the eye, the way bending a sheet of paper does: the ends keep their place in view, so bending
+		// the screen does not change how big it looks. The surface gets a little shorter as it bends,
+		// which shows as a slightly lower picture and nothing else.
+		const float flatArc = 6.28318f * (clampFloat((float)g_Config.iVRScreenSize, 10.0f, 400.0f) / 100.0f);
 		const float screenDistance = clampFloat(g_Config.fVRScreenDistance, 0.3f, 20.0f);
+		// Where an end sits in view with the screen flat, as the tangent of half the angle it covers.
+		const float tanHalf = (flatArc * 0.5f) / screenDistance;
+		const float bend = 0.0087f + (1.5708f - 0.0087f) * (clampFloat((float)g_Config.iVRScreenCurvature, 0.0f, 100.0f) / 100.0f);
+		const float sinHalf = sinf(bend * 0.5f);
+		const float cosHalf = cosf(bend * 0.5f);
+		// The radius that puts the ends at that angle with this bend. At a quarter circle it is as far as
+		// the ends can come round before the surface would pass the eye.
+		const float radius = tanHalf * screenDistance / (sinHalf + tanHalf * (1.0f - cosHalf));
+		const float arc = radius * bend;
 
 		// The renderer scales the canvas distance by a quarter and takes one off, so metres go in as that.
 		float canvasDistance;
@@ -648,7 +655,8 @@ bool StartVRRender() {
 			loggedDistance = screenDistance;
 			loggedWidth = arc;
 			loggedRadius = radius;
-			INFO_LOG(Log::G3D, "VR screen: %.2f m away, %.2f m across, radius %.2f m, %.0f deg round", screenDistance, arc, radius, arc / radius * 57.2958f);
+			INFO_LOG(Log::G3D, "VR screen: %.2f m away, ends at %.0f deg, bend %.0f deg, %.2f m across, radius %.2f m",
+				screenDistance, atanf(tanHalf) * 2.0f * 57.2958f, bend * 57.2958f, arc, radius);
 		}
 
 		// Logged when it changes: which mode the frame was drawn and shown in is the first thing to
