@@ -80,7 +80,8 @@ jobs:
             find build -name 'org.ppsspp*.deb' -exec cp -a '{}' ppsspp/ \;
             # Debug symbols, so a crash report from a device can be symbolized. The shipped binary is
             # stripped, and without these an .ips backtrace is just offsets.
-            find build -name '*.dSYM' -type d -exec cp -a '{}' ppsspp/ \;
+            # b-ios.sh archives from inside build-ios, so the dSYM is under build-ios/build, not build.
+            find build build-ios -name '*.dSYM' -type d -exec cp -a '{}' ppsspp/ \;
           fi
           ls -la ppsspp
 

@@ -244,7 +244,19 @@ StereoOutputLayout GetStereoOutputLayout() {
 	return StereoOutputLayout::None;
 }
 
+static void CalculateCardboardEyeRects(const DisplayLayoutConfig &config, const OutputParams &output, FRect *eyes);
+
 int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, float dpScaleX, float dpScaleY, Bounds *views) {
+	// Cardboard places the two eyes itself, at rects the size and shift settings move, so the UI goes into
+	// those rects: one copy per eye, over that eye's picture, and the stereo layout setting does not apply.
+	if (config.bEnableCardboardVR) {
+		FRect eyes[2];
+		CalculateCardboardEyeRects(config, output, eyes);
+		for (int i = 0; i < 2; i++) {
+			views[i] = Bounds(eyes[i].x * dpScaleX, eyes[i].y * dpScaleY, eyes[i].w * dpScaleX, eyes[i].h * dpScaleY);
+		}
+		return 2;
+	}
 	const StereoOutputLayout layout = GetStereoOutputLayout();
 	// A combining shader (anaglyph) keeps the pair as one picture for both eyes, so the UI over it stays a
 	// single copy, laid out on the whole output the way it is without stereo. Split in two, each half would
@@ -280,30 +292,33 @@ bool PresentationCommon::UseCardboard(const DisplayLayoutConfig &config) const {
 	return config.bEnableCardboardVR && !hasOutputOverride_;
 }
 
+static void CalculateCardboardEyeRects(const DisplayLayoutConfig &config, const OutputParams &output, FRect *eyes) {
+	const float scale = config.iCardboardScreenSize / 100.0f;
+	const float width = output.pixelWidth / 2.0f * scale;
+	const float height = output.pixelHeight * scale;
+	const float maxXShift = (output.pixelWidth / 2.0f - width) / 2.0f;
+	const float userXShift = config.iCardboardXShift / 100.0f * maxXShift;
+	const float maxYShift = output.pixelHeight / 2.0f - height / 2.0f;
+	const float userYShift = config.iCardboardYShift / 100.0f * maxYShift;
+	const float y = maxYShift + userYShift;
+	eyes[0] = FRect{ maxXShift + userXShift, y, width, height };
+	eyes[1] = FRect{ output.pixelWidth / 2.0f + maxXShift - userXShift, y, width, height };
+}
+
 void PresentationCommon::GetCardboardSettings(const DisplayLayoutConfig &config, const OutputParams &output, CardboardSettings *cardboardSettings) const {
 	if (!UseCardboard(config)) {
 		cardboardSettings->enabled = false;
 		return;
 	}
 
-	// Calculate Cardboard Settings
-	float cardboardScreenScale = config.iCardboardScreenSize / 100.0f;
-	float cardboardScreenWidth = output.pixelWidth / 2.0f * cardboardScreenScale;
-	float cardboardScreenHeight = output.pixelHeight * cardboardScreenScale;
-	float cardboardMaxXShift = (output.pixelWidth / 2.0f - cardboardScreenWidth) / 2.0f;
-	float cardboardUserXShift = config.iCardboardXShift / 100.0f * cardboardMaxXShift;
-	float cardboardLeftEyeX = cardboardMaxXShift + cardboardUserXShift;
-	float cardboardRightEyeX = output.pixelWidth / 2.0f + cardboardMaxXShift - cardboardUserXShift;
-	float cardboardMaxYShift = output.pixelHeight / 2.0f - cardboardScreenHeight / 2.0f;
-	float cardboardUserYShift = config.iCardboardYShift / 100.0f * cardboardMaxYShift;
-	float cardboardScreenY = cardboardMaxYShift + cardboardUserYShift;
-
+	FRect eyes[2];
+	CalculateCardboardEyeRects(config, output, eyes);
 	cardboardSettings->enabled = true;
-	cardboardSettings->leftEyeXPosition = cardboardLeftEyeX;
-	cardboardSettings->rightEyeXPosition = cardboardRightEyeX;
-	cardboardSettings->screenYPosition = cardboardScreenY;
-	cardboardSettings->screenWidth = cardboardScreenWidth;
-	cardboardSettings->screenHeight = cardboardScreenHeight;
+	cardboardSettings->leftEyeXPosition = eyes[0].x;
+	cardboardSettings->rightEyeXPosition = eyes[1].x;
+	cardboardSettings->screenYPosition = eyes[0].y;
+	cardboardSettings->screenWidth = eyes[0].w;
+	cardboardSettings->screenHeight = eyes[0].h;
 }
 
 static float GetShaderSettingValue(const ShaderInfo *shaderInfo, int i, const char *nameSuffix) {
@@ -840,7 +855,7 @@ bool PresentationCommon::UseVRStereoSource() const {
 }
 
 // Return value is if stereo binding succeeded.
-bool PresentationCommon::BindSource(int binding, bool bindStereo) {
+bool PresentationCommon::BindSource(int binding, bool bindStereo, int layer) {
 	if (srcTexture_) {
 		draw_->BindTexture(binding, srcTexture_);
 		return false;
@@ -860,7 +875,10 @@ bool PresentationCommon::BindSource(int binding, bool bindStereo) {
 				return false;
 			}
 		} else {
-			draw_->BindFramebufferAsTexture(srcFramebuffer_, binding, Draw::Aspect::COLOR_BIT, 0);
+			// Cardboard asks for one eye at a time; a post shader's output is a single picture, so there the
+			// request falls back to the only layer there is.
+			const int layerToBind = layer < srcFramebuffer_->Layers() ? layer : 0;
+			draw_->BindFramebufferAsTexture(srcFramebuffer_, binding, Draw::Aspect::COLOR_BIT, layerToBind);
 			return false;
 		}
 	} else {
@@ -920,8 +938,10 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	// half. AR glasses take each half as the complete image for that eye, so anything less leaves the
 	// picture floating in the middle of the eye. An output that takes the game from the primary always
 	// gets that layout, and so does a side-by-side or top-and-bottom pair, since those are only ever read
-	// by a display that takes one half per eye; the setting decides it for the combining shaders.
-	bool fullWidthStereo = useStereo && (g_Config.bStereoFullWidth || hasOutputOverride_ || GetStereoOutputLayout() != StereoOutputLayout::None);
+	// by a display that takes one half per eye; the setting decides it for the combining shaders. Cardboard
+	// has no halves to fill (its eye rects are set by its own settings), so it keeps the letterboxed
+	// picture the same size it has without stereo.
+	bool fullWidthStereo = useStereo && !UseCardboard(config) && (g_Config.bStereoFullWidth || hasOutputOverride_ || GetStereoOutputLayout() != StereoOutputLayout::None);
 	float srcW = 480.0f;
 	float srcH = 272.0f;
 	if (fullWidthStereo) {
@@ -936,8 +956,8 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	if (useStereo != lastStereo || fullWidthStereo != lastFullWidth) {
 		// The uv rect is how much of the framebuffer's width the game's 480 columns are, which the
 		// stereo shaders need to put the eyes in the right halves. Not 0..1 for a 512-wide buffer.
-		INFO_LOG(Log::G3D, "Stereo output: stereo=%d fullWidth=%d (%s), rotation %d, stretch %d -> %.0fx%.0f at %.0f,%.0f of %dx%d, uv %.4f,%.4f-%.4f,%.4f",
-			useStereo, fullWidthStereo, g_Config.sStereoToMonoShader.c_str(), (int)g_display.rotation, config.bDisplayStretch,
+		INFO_LOG(Log::G3D, "Stereo output: stereo=%d fullWidth=%d (%s), cardboard %d, rotation %d, stretch %d -> %.0fx%.0f at %.0f,%.0f of %dx%d, uv %.4f,%.4f-%.4f,%.4f",
+			useStereo, fullWidthStereo, g_Config.sStereoToMonoShader.c_str(), (int)UseCardboard(config), (int)g_display.rotation, config.bDisplayStretch,
 			rc_.w, rc_.h, rc_.x, rc_.y, pixelWidth, pixelHeight, u0, v0, u1, v1);
 		lastStereo = useStereo;
 		lastFullWidth = fullWidthStereo;
@@ -1439,11 +1459,17 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 
 	Draw::Pipeline *pipeline = (outputFlags_ & OutputFlags::RB_SWIZZLE) ? texColorRBSwizzle_ : texColor_;
 
+	// Cardboard gives each eye its own viewport, so it samples that eye's layer of the pair instead of
+	// using the side-by-side shader, whose halves only line up with a split of one picture.
+	CardboardSettings cardboardSettings;
+	GetCardboardSettings(config, output, &cardboardSettings);
+	const bool cardboardStereo = cardboardSettings.enabled && useStereo;
+
 	if (stereoPostShader) {
 		// The chain ran once per eye and both quads are already in the vertex buffer, in NDC and with the
 		// rotation applied, so the plain textured pipeline draws them as they are.
 		draw_->BindPipeline(pipeline);
-	} else if (useStereo) {
+	} else if (useStereo && !cardboardStereo) {
 		// StereoSourcePair() above means there are two layers to bind.
 		draw_->BindPipeline(stereoPipeline_);
 		BindSource(0, true);
@@ -1475,7 +1501,7 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 		CalculatePostShaderUniforms(lastWidth, lastHeight, (int)rc_.w, (int)rc_.h, &postShaderInfo_.back(), &uniforms);
 		draw_->UpdateDynamicUniformBuffer(&uniforms, sizeof(uniforms));
 		previousUniforms_ = uniforms;
-	} else if (useStereo) {
+	} else if (useStereo && !cardboardStereo) {
 		CalculatePostShaderUniforms(lastWidth, lastHeight, (int)rc_.w, (int)rc_.h, stereoShaderInfo_, &uniforms);
 		// The quad's texture coordinates span the displayed part of the framebuffer, which is only
 		// 0..1 when the framebuffer is 480x272. The shader split the screen between the eyes from
@@ -1500,8 +1526,6 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 		draw_->SetViewport(viewport);
 	};
 
-	CardboardSettings cardboardSettings;
-	GetCardboardSettings(config, output, &cardboardSettings);
 	if (stereoPostShader) {
 		// One eye's picture per half, each at its on-screen size.
 		setViewport(0.0f, 0.0f, (float)output.pixelWidth, (float)output.pixelHeight);
@@ -1511,15 +1535,17 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 			draw_->Draw(4, 0);
 		}
 	} else if (cardboardSettings.enabled) {
-		// TODO: This could actually support stereo now, with an appropriate shader.
-
-		// This is what the left eye sees.
-		setViewport(cardboardSettings.leftEyeXPosition, cardboardSettings.screenYPosition, cardboardSettings.screenWidth, cardboardSettings.screenHeight);
-		draw_->Draw(4, 0);
-
-		// And this is the right eye, unless they're a pirate.
-		setViewport(cardboardSettings.rightEyeXPosition, cardboardSettings.screenYPosition, cardboardSettings.screenWidth, cardboardSettings.screenHeight);
-		draw_->Draw(4, 0);
+		for (int eye = 0; eye < 2; ++eye) {
+			const float eyeX = eye == 0 ? cardboardSettings.leftEyeXPosition : cardboardSettings.rightEyeXPosition;
+			setViewport(eyeX, cardboardSettings.screenYPosition, cardboardSettings.screenWidth, cardboardSettings.screenHeight);
+			if (cardboardStereo) {
+				// Each eye sees its own layer of the rendered pair. Before this, both viewports sampled the
+				// left eye and the headset showed the same 2D picture twice.
+				BindSource(0, false, eye);
+				BindSource(1, false, eye);
+			}
+			draw_->Draw(4, 0);
+		}
 	} else {
 		setViewport(0.0f, 0.0f, (float)output.pixelWidth, (float)output.pixelHeight);
 		draw_->Draw(4, 0);

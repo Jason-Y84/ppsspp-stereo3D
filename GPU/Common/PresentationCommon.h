@@ -225,7 +225,9 @@ protected:
 	// The chain's last pass writes one picture per eye at the size that eye has on screen.
 	bool AllocateEyeFramebuffers(int w, int h);
 
-	bool BindSource(int binding, bool bindStereo);
+	// bindStereo binds the pair as a layered texture for the stereo shaders; otherwise one layer is bound
+	// as a plain 2D texture.
+	bool BindSource(int binding, bool bindStereo, int layer = 0);
 
 	bool PrepareOverlayTexture(const OverlayLayout &layout);
 	void DrawOverlay(const OverlayLayout &layout, const OutputParams &output);
