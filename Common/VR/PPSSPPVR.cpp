@@ -346,7 +346,14 @@ void UpdateVRInput(bool haptics, float dp_xscale, float dp_yscale) {
 		//set renderer
 		VR_SetConfig(VR_CONFIG_MOUSE_X, (int)x);
 		VR_SetConfig(VR_CONFIG_MOUSE_Y, (int)y);
-		VR_SetConfig(VR_CONFIG_MOUSE_SIZE, 6 * (int)pow(VR_GetConfigFloat(VR_CONFIG_CANVAS_DISTANCE), 0.25f));
+		// Sized from the surface's distance, not the layer's: the pose sits a radius back from the screen,
+		// which can put the canvas distance below zero, and a negative base turns this into a NaN size
+		// and the pointer stops being drawn.
+		float surfaceDistance = VR_GetConfigFloat(VR_CONFIG_CANVAS_DISTANCE) / 4.0f - 1.0f + VR_GetConfigFloat(VR_CONFIG_CANVAS_RADIUS);
+		if (surfaceDistance < 0.2f) {
+			surfaceDistance = 0.2f;
+		}
+		VR_SetConfig(VR_CONFIG_MOUSE_SIZE, 6 * (int)pow(surfaceDistance, 0.25f));
 		VR_SetConfig(VR_CONFIG_CANVAS_6DOF, g_Config.bEnable6DoF);
 
 		//inform engine about the status
