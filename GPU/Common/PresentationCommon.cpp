@@ -234,8 +234,9 @@ void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, fl
 StereoOutputLayout GetStereoOutputLayout() {
 	// A half-SBS (or half-TAB) display reads each half as one eye's whole picture, so a pair meant for one
 	// has to fill the output. The mono-combining shaders keep the letterbox, so the pair stays inside the
-	// 480x272 picture for someone looking at a normal monitor.
-	if (g_Config.sStereoToMonoShader == "SideBySide") {
+	// 480x272 picture for someone looking at a normal monitor. Full-width SBS is the same layout, only with
+	// each eye keeping the output's whole width, which VR is what can give it.
+	if (g_Config.sStereoToMonoShader == "SideBySide" || g_Config.sStereoToMonoShader == "SideBySideFull") {
 		return StereoOutputLayout::SideBySide;
 	}
 	if (g_Config.sStereoToMonoShader == "TopAndBottom") {

@@ -26,6 +26,7 @@
 #include "Common/System/Display.h"
 #include "Common/System/NativeApp.h"
 #include "Common/System/System.h"
+#include "Common/StringUtils.h"
 #include "Common/VR/PPSSPPVR.h"
 #include "Common/UI/PopupScreens.h"
 #include "Common/UI/ScreenManager.h"
@@ -70,6 +71,15 @@ static std::string *GPUDeviceNameSetting() {
 
 // TODO: Make this generic
 extern int DefaultDepthRaster();
+
+static std::string StereoOutputModeName(std::string_view value) {
+	const ShaderInfo *info = GetPostShaderInfo(value);
+	if (info) {
+		auto ps = GetI18NCategory(I18NCat::POSTSHADERS);
+		return std::string(ps->T(value, info->name));
+	}
+	return std::string(value);
+}
 
 static void OnRenderingBackend(SettingsPageHost *host) {
 	// It only makes sense to show the restart prompt if the backend was actually changed.
@@ -274,10 +284,42 @@ void BuildGraphicsSettings(SettingsPage *page) {
 		// VR's own stereo setting draws the same separation on its big screen, so the numbers apply there too.
 		const auto stereoWanted = []() { return g_Config.bStereoRendering || (IsVREnabled() && g_Config.bEnableStereo); };
 		page->Setting(&g_Config.bStereoRendering);
+		// How the pair is laid out, which is also what the VR big screen draws and splits the eyes from.
+		page->Custom({ I18NCat::GRAPHICS, "Stereo display mode" }, [host](UI::ViewGroup *parent) -> UI::View * {
+			ChoiceWithValueDisplay *outputMode = parent->Add(new ChoiceWithValueDisplay(&g_Config.sStereoToMonoShader, T(I18NCat::GRAPHICS, "Stereo display mode"), &StereoOutputModeName));
+			outputMode->OnClick.Add([host](EventParams &e) {
+				auto gr = GetI18NCategory(I18NCat::GRAPHICS);
+				auto procScreen = new PostProcScreen(gr->T("Stereo display mode"), 0, true);
+				procScreen->OnChoice.Add([host](EventParams &) {
+					host->RecreatePageViews();
+				});
+				if (e.v)
+					procScreen->SetPopupOrigin(e.v);
+				host->PageScreenManager()->push(procScreen);
+			});
+			return outputMode;
+		// Also usable from VR, whose own stereo setting draws on the big screen.
+		}).EnabledFunc(stereoWanted);
+		// Settings the chosen output mode brings with it (the anaglyph's colour mix, for instance).
+		if (const ShaderInfo *shaderInfo = GetPostShaderInfo(g_Config.sStereoToMonoShader)) {
+			for (size_t i = 0; i < ARRAY_SIZE(shaderInfo->settings); ++i) {
+				if (shaderInfo->settings[i].name.empty()) {
+					continue;
+				}
+				page->Custom({ I18NCat::POSTSHADERS, shaderInfo->settings[i].name.c_str() }, [host, shaderInfo, i](UI::ViewGroup *parent) -> UI::View * {
+					auto &setting = shaderInfo->settings[i];
+					std::string key = StringFromFormat("%sSettingCurrentValue%d", shaderInfo->section.c_str(), i + 1);
+					bool keyExisted = g_Config.mPostShaderSetting.find(key) != g_Config.mPostShaderSetting.end();
+					auto &value = g_Config.mPostShaderSetting[key];
+					if (!keyExisted)
+						value = setting.value;
+					return parent->Add(new PopupSliderChoiceFloat(&value, setting.minValue, setting.maxValue, setting.value, T(I18NCat::POSTSHADERS, setting.name), setting.step, host->PageScreenManager()));
+				}).EnabledFunc([stereoWanted]() { return !g_Config.bSkipBufferEffects && stereoWanted(); });
+			}
+		}
 		page->Setting(&g_Config.fStereoSeparation).EnabledFunc(stereoWanted);
 		page->Setting(&g_Config.fStereoConvergence).EnabledFunc(stereoWanted);
 		page->Setting(&g_Config.bStereoSwapEyes).Enabled(&g_Config.bStereoRendering);
-		page->Setting(&g_Config.bStereoFullWidth).Enabled(&g_Config.bStereoRendering);
 		// Global, and left enabled so it can be turned on before stereo is, in the main menu.
 		page->Setting(&g_Config.bStereoUI);
 	}

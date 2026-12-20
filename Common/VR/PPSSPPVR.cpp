@@ -58,6 +58,8 @@ static int vr3DGeometryCount = 0;
 static std::atomic<long> vrCompat[VR_COMPAT_MAX]{};
 static bool vrFlatForced = false;
 static bool vrFlatGame = false;
+// Set every frame before the mode is chosen: the stereo pair is on the big screen, whichever layout it uses.
+static bool vrBigScreenStereo = false;
 static float vrMatrix[VR_MATRIX_COUNT][16];
 static bool vrMirroring[VR_MIRRORING_COUNT];
 static int vrMirroringVariant = 0;
@@ -519,10 +521,14 @@ VR rendering integration
 ================================================================================
 */
 
-// The big screen can only take a pair split down the middle, so only that layout goes on it.
-// GetStereoOutputLayout() (GPU/Common/PresentationCommon.cpp) is the same test, for the presentation.
+// The output mode says how the pair is cut into the layers: half-width keeps both eyes in one picture,
+// full-width gives each eye a full-size one of its own.
 static bool IsSideBySideStereoLayout() {
 	return g_Config.sStereoToMonoShader == "SideBySide";
+}
+
+static bool IsFullWidthStereoLayout() {
+	return g_Config.sStereoToMonoShader == "SideBySideFull";
 }
 
 bool StartVRRender() {
@@ -576,11 +582,13 @@ bool StartVRRender() {
 		// Decide if the scene is 3D or not
 		VR_SetConfigFloat(VR_CONFIG_CANVAS_ASPECT, 480.0f / 272.0f);
 		bool vrStereo = !PSP_CoreParameter().compat.vrCompat().ForceMono && g_Config.bEnableStereo;
-		if (vrStereo && (appMode == VR_GAME_MODE) && IsSideBySideStereoLayout()) {
-			// The pair is the phone's, drawn on the big screen: one layer holds both eyes and the
-			// compositor shows each eye its half of it. This is what stereo asks for instead of the
-			// per-eye views the immersive modes build from the head pose.
-			VR_SetConfig(VR_CONFIG_MODE, VR_MODE_SBS_SCREEN);
+		// The pair on the big screen takes precedence over the immersive modes: stereo asks for the screen,
+		// and the output mode says which way the pair is split into its layers.
+		vrBigScreenStereo = vrStereo && (appMode == VR_GAME_MODE) && (IsSideBySideStereoLayout() || IsFullWidthStereoLayout());
+		if (vrBigScreenStereo) {
+			// Half-width: one picture, each eye in a half of it, which the compositor crops. Full-width:
+			// each eye in a whole layer, at the layer's full width.
+			VR_SetConfig(VR_CONFIG_MODE, IsSideBySideStereoLayout() ? VR_MODE_SBS_SCREEN : VR_MODE_STEREO_SCREEN);
 			vrFlatGame = true;
 		} else if (!IsBigScreenVRMode() && (appMode == VR_GAME_MODE)) {
 			VR_SetConfig(VR_CONFIG_MODE, vrStereo ? VR_MODE_STEREO_6DOF : VR_MODE_MONO_6DOF);
@@ -654,9 +662,9 @@ bool IsPassthroughSupported() {
 }
 
 bool IsBigScreenVRMode() {
-	// The side-by-side screen is flat like the mono one, whatever the immersive settings say: the
-	// game's own matrices are what its picture was drawn with.
-	if (VR_GetConfig(VR_CONFIG_MODE) == VR_MODE_SBS_SCREEN) {
+	// The stereo pair is flat like the mono screen, whatever the immersive settings say: the game's own
+	// matrices are what its picture was drawn with.
+	if (vrBigScreenStereo || VR_GetConfig(VR_CONFIG_MODE) == VR_MODE_SBS_SCREEN) {
 		return true;
 	}
 	bool vrIncompatibleGame = PSP_CoreParameter().compat.vrCompat().ForceFlatScreen;
