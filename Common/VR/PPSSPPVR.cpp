@@ -628,13 +628,18 @@ bool StartVRRender() {
 		const float bend = 0.0087f + (0.6981f - 0.0087f) * (clampFloat((float)g_Config.iVRScreenCurvature, 0.0f, 100.0f) / 100.0f);
 		const float radius = arc / bend;
 		const float screenDistance = clampFloat(g_Config.fVRScreenDistance, 0.3f, 20.0f);
+		// The layer's pose is the axis of the cylinder and the surface stands a radius in front of it, so
+		// the axis goes a radius back from where the middle of the screen should be. Without that, a long
+		// radius (a big, nearly flat screen) pushes the surface that far away and it shows as a small
+		// screen in the distance.
+		const float poseDistance = screenDistance - radius;
 
 		// The renderer scales the canvas distance by a quarter and takes one off, so metres go in as that.
 		float canvasDistance;
 		if (appMode == VR_GAME_MODE && !IsBigScreenVRMode()) {
 			canvasDistance = g_Config.fCanvas3DDistance;
 		} else {
-			canvasDistance = (screenDistance + 1.0f) * 4.0f;
+			canvasDistance = (poseDistance + 1.0f) * 4.0f;
 		}
 		VR_SetConfigFloat(VR_CONFIG_CANVAS_DISTANCE, canvasDistance);
 		VR_SetConfigFloat(VR_CONFIG_CANVAS_WIDTH, arc);
@@ -649,7 +654,7 @@ bool StartVRRender() {
 			loggedDistance = screenDistance;
 			loggedWidth = arc;
 			loggedRadius = radius;
-			INFO_LOG(Log::G3D, "VR screen: %.2f m away, %.2f m across, bend %.0f deg, radius %.2f m, ends %.2f m nearer", screenDistance, arc, bend * 57.2958f, radius, radius * (1.0f - cosf(bend * 0.5f)));
+			INFO_LOG(Log::G3D, "VR screen: middle %.2f m away, %.2f m across, bend %.0f deg, radius %.2f m, ends %.2f m nearer, axis %.2f m", screenDistance, arc, bend * 57.2958f, radius, radius * (1.0f - cosf(bend * 0.5f)), poseDistance);
 		}
 
 		// Logged when it changes: which mode the frame was drawn and shown in is the first thing to
