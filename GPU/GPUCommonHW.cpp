@@ -428,11 +428,12 @@ void GPUCommonHW::CheckConfigChanged(const DisplayLayoutConfig &config) {
 		stereoOutputShader_ = g_Config.sStereoToMonoShader;
 		renderResized_ = true;
 	}
-	// VR's stereo setting decides how many passes the frame is drawn in and how many layers its
+	// VR's stereo settings decide how many passes the frame is drawn in and how many layers its
 	// framebuffers have, and both are read off the feature flags. The pair on the big screen composes
 	// from two layers, so a game that turns stereo on keeps working without a restart.
-	if (IsVREnabled() && g_Config.bEnableStereo != vrStereoFlags_) {
-		vrStereoFlags_ = g_Config.bEnableStereo;
+	const bool vrStereoWanted = g_Config.bEnableStereo || g_Config.bStereoRendering;
+	if (IsVREnabled() && vrStereoWanted != vrStereoFlags_) {
+		vrStereoFlags_ = vrStereoWanted;
 		configChanged_ = true;
 	}
 	if (configChanged_) {

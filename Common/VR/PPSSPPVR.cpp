@@ -531,6 +531,12 @@ static bool IsFullWidthStereoLayout() {
 	return g_Config.sStereoToMonoShader == "SideBySideFull";
 }
 
+// Stereo in VR: either switch asks for it. The graphics page's "Stereo rendering" is the one the same
+// game uses on a phone output, so it has to work in the headset too instead of needing a second checkbox.
+bool VRStereoEnabled() {
+	return !PSP_CoreParameter().compat.vrCompat().ForceMono && (g_Config.bEnableStereo || g_Config.bStereoRendering);
+}
+
 bool StartVRRender() {
 #ifndef __LIBRETRO__
 	if (!VR_GetConfig(VR_CONFIG_VIEWPORT_VALID)) {
@@ -581,7 +587,7 @@ bool StartVRRender() {
 
 		// Decide if the scene is 3D or not
 		VR_SetConfigFloat(VR_CONFIG_CANVAS_ASPECT, 480.0f / 272.0f);
-		bool vrStereo = !PSP_CoreParameter().compat.vrCompat().ForceMono && g_Config.bEnableStereo;
+		bool vrStereo = VRStereoEnabled();
 		// The pair on the big screen takes precedence over the immersive modes: stereo asks for the screen,
 		// and the output mode says which way the pair is split into its layers.
 		vrBigScreenStereo = vrStereo && (appMode == VR_GAME_MODE) && (IsSideBySideStereoLayout() || IsFullWidthStereoLayout());
@@ -622,7 +628,7 @@ bool StartVRRender() {
 		static int loggedMode = -1;
 		if (loggedMode != VR_GetConfig(VR_CONFIG_MODE)) {
 			loggedMode = VR_GetConfig(VR_CONFIG_MODE);
-			INFO_LOG(Log::G3D, "VR mode: %d (%s), scene %d, app mode %d, stereo %d, passes %d, big screen %d", loggedMode, g_Config.sStereoToMonoShader.c_str(), (int)IsGameVRScene(), (int)appMode, (int)g_Config.bEnableStereo, GetVRPassesCount(), (int)IsBigScreenVRMode());
+			INFO_LOG(Log::G3D, "VR mode: %d (%s), scene %d, app mode %d, stereo %d (VR) %d (graphics), force mono %d, passes %d, big screen %d", loggedMode, g_Config.sStereoToMonoShader.c_str(), (int)IsGameVRScene(), (int)appMode, (int)g_Config.bEnableStereo, (int)g_Config.bStereoRendering, (int)PSP_CoreParameter().compat.vrCompat().ForceMono, GetVRPassesCount(), (int)IsBigScreenVRMode());
 		}
 		return true;
 	}
@@ -652,7 +658,7 @@ int GetVRPassesCount() {
 #ifdef __LIBRETRO__
 	return Libretro::VRActive() ? 2 : 1;
 #else
-	bool vrStereo = !PSP_CoreParameter().compat.vrCompat().ForceMono && g_Config.bEnableStereo;
+	bool vrStereo = VRStereoEnabled();
 	return vrStereo ? 2 : 1;
 #endif
 }
@@ -916,7 +922,7 @@ void UpdateVRViewMatrices() {
 		// Stereoscopy: each eye half the IPD from the center, on opposite sides. A screen moved the
 		// camera in game units, which says nothing about how much parallax the picture gets; the
 		// side-by-side screen separates the eyes in clip space instead (see the vertex shader).
-		bool vrStereo = !PSP_CoreParameter().compat.vrCompat().ForceMono && g_Config.bEnableStereo;
+		bool vrStereo = VRStereoEnabled();
 		if (vrStereo && IsVREnabled() && !flatScreen) {
 			// The eyes are apart along X, so the side follows the X mirroring, not Z's (which some games
 			// flip alone, with a camera looking down +Z).

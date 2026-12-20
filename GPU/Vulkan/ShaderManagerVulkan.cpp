@@ -423,7 +423,9 @@ enum class VulkanCacheDetectFlags {
 };
 
 #define CACHE_HEADER_MAGIC 0xff51f420 
-#define CACHE_VERSION 73
+// Bumped for the stereo offset the VR vertex shader now applies: the IDs did not change, so an older
+// cache would hand back SPIR-V compiled without it, and the pair would stay mono.
+#define CACHE_VERSION 74
 
 struct VulkanCacheHeader {
 	uint32_t magic;
