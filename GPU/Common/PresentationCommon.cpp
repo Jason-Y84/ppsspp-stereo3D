@@ -965,14 +965,18 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	// Logged when it changes, to make sense of reports that the stereo output modes don't work.
 	static bool lastStereo = false;
 	static bool lastFullWidth = false;
-	if (useStereo != lastStereo || fullWidthStereo != lastFullWidth) {
+	static int lastVRLayers = -1;
+	const int vrLayers = srcFramebuffer_ ? (int)srcFramebuffer_->Layers() : 0;
+	if (useStereo != lastStereo || fullWidthStereo != lastFullWidth || vrLayers != lastVRLayers) {
 		// The uv rect is how much of the framebuffer's width the game's 480 columns are, which the
 		// stereo shaders need to put the eyes in the right halves. Not 0..1 for a 512-wide buffer.
-		INFO_LOG(Log::G3D, "Stereo output: stereo=%d fullWidth=%d (%s), cardboard %d, rotation %d, stretch %d -> %.0fx%.0f at %.0f,%.0f of %dx%d, uv %.4f,%.4f-%.4f,%.4f",
-			useStereo, fullWidthStereo, g_Config.sStereoToMonoShader.c_str(), (int)UseCardboard(config), (int)g_display.rotation, config.bDisplayStretch,
+		// vrLayers is how many eyes the source holds: one layer per eye is what the pair is made of.
+		INFO_LOG(Log::G3D, "Stereo output: stereo=%d fullWidth=%d (%s), vr %d, layers %d, cardboard %d, rotation %d, stretch %d -> %.0fx%.0f at %.0f,%.0f of %dx%d, uv %.4f,%.4f-%.4f,%.4f",
+			useStereo, fullWidthStereo, g_Config.sStereoToMonoShader.c_str(), (int)vrStereo, vrLayers, (int)UseCardboard(config), (int)g_display.rotation, config.bDisplayStretch,
 			rc_.w, rc_.h, rc_.x, rc_.y, pixelWidth, pixelHeight, u0, v0, u1, v1);
 		lastStereo = useStereo;
 		lastFullWidth = fullWidthStereo;
+		lastVRLayers = vrLayers;
 	}
 	if (flags & OutputFlags::NATIVE_SIZE) {
 		// Top-left, or bottom-left in a flipped (OpenGL) backbuffer.

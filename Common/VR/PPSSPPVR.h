@@ -56,6 +56,9 @@ bool IsPassthroughSupported();
 bool IsBigScreenVRMode();
 // The big screen is showing the phone's side-by-side pair, so each eye reads half of the same layer.
 bool IsVRBigScreenSBS();
+// The big screen's stereo pair in either layout: the eyes are separated in clip space there, so both
+// the half-width and the full-width screen need the separation uniforms.
+bool IsVRBigScreenStereo();
 bool IsFlatVRGame();
 bool IsFlatVRScene();
 bool IsGameVRScene();

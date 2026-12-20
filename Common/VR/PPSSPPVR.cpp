@@ -622,7 +622,7 @@ bool StartVRRender() {
 		static int loggedMode = -1;
 		if (loggedMode != VR_GetConfig(VR_CONFIG_MODE)) {
 			loggedMode = VR_GetConfig(VR_CONFIG_MODE);
-			INFO_LOG(Log::G3D, "VR mode: %d (scene %d, app mode %d, stereo %d, big screen %d)", loggedMode, (int)IsGameVRScene(), (int)appMode, (int)g_Config.bEnableStereo, (int)IsBigScreenVRMode());
+			INFO_LOG(Log::G3D, "VR mode: %d (%s), scene %d, app mode %d, stereo %d, passes %d, big screen %d", loggedMode, g_Config.sStereoToMonoShader.c_str(), (int)IsGameVRScene(), (int)appMode, (int)g_Config.bEnableStereo, GetVRPassesCount(), (int)IsBigScreenVRMode());
 		}
 		return true;
 	}
@@ -675,6 +675,11 @@ bool IsBigScreenVRMode() {
 
 bool IsVRBigScreenSBS() {
 	return VR_GetConfig(VR_CONFIG_MODE) == VR_MODE_SBS_SCREEN;
+}
+
+bool IsVRBigScreenStereo() {
+	const int mode = VR_GetConfig(VR_CONFIG_MODE);
+	return (mode == VR_MODE_SBS_SCREEN) || (mode == VR_MODE_STEREO_SCREEN);
 }
 
 bool IsFlatVRGame() {

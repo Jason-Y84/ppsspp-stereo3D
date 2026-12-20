@@ -235,15 +235,25 @@ uint64_t ShaderManagerVulkan::UpdateUniforms(bool useBufferedRendering, bool pix
 	}
 	if (gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
 		VRUpdateUniforms(&uniforms_->ub_base, &uniforms_->ub_vr, dirty);
-		if (gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO) && IsVRBigScreenSBS()) {
+		if (gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO) && IsVRBigScreenStereo()) {
 			// The big screen shows the phone's pair, so the eyes are separated in clip space from the
-			// stereo settings rather than by moving the headset's cameras apart in game units.
+			// stereo settings rather than by moving the headset's cameras apart in game units. Both
+			// layouts need this: the half-width one composes the pair into one picture, the full-width
+			// one keeps each eye in its own layer, and neither gets parallax any other way.
 			const bool hwTransform = lastVSID_.Bit(VS_BIT_USE_HW_TRANSFORM);
 			const bool psWantsStereo = ShaderHunt::PsWantsStereo(lastFSID_.ToUint64());
 			const bool vsWantsStereo = ShaderHunt::VsWantsStereo(lastVSID_.ToUint64());
 			const bool psWantsFlat = ShaderHunt::PsWantsFlat(lastFSID_.ToUint64());
 			if (StereoUpdateUniforms(&uniforms_->ub_vr, lastVSID_.ToUint64(), lastFSID_.ToUint64(), hwTransform, psWantsStereo, vsWantsStereo, psWantsFlat)) {
 				dirty |= DIRTY_BASE_UNIFORMS;
+			}
+			// Logged when it changes: the separation reaching the shader is what makes the pair stereo.
+			static float lastSeparation = -1.0f;
+			static float lastDepth = -2.0f;
+			if (uniforms_->ub_vr.stereoX != lastSeparation || uniforms_->ub_vr.stereoDepth != lastDepth) {
+				lastSeparation = uniforms_->ub_vr.stereoX;
+				lastDepth = uniforms_->ub_vr.stereoDepth;
+				INFO_LOG(Log::G3D, "VR stereo: separation %.4f, depth %.2f", uniforms_->ub_vr.stereoX, uniforms_->ub_vr.stereoDepth);
 			}
 		}
 		// It rewrote the view and the VR block for this draw, so the base buffer is pushed again.
