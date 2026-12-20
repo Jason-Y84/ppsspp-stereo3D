@@ -1079,7 +1079,7 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 		vrUV_[i][1] = verts[i].v;
 	}
 #endif
-	if (isFinalAtOutputResolution || useStereo) {
+	if ((isFinalAtOutputResolution || useStereo) && !UseCardboard(config)) {
 		// In this mode, we ignore the output's rotation matrix. Apply manually.
 		if (output.rotation != DisplayRotation::ROTATE_0) {
 			for (int i = 0; i < 4; i++) {
@@ -1473,10 +1473,11 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 		static float lastCardboardWidth = -1.0f;
 		if (cardboardSettings.enabled && cardboardSettings.screenWidth != lastCardboardWidth) {
 			lastCardboardWidth = cardboardSettings.screenWidth;
-			INFO_LOG(Log::G3D, "Cardboard eyes: %.0fx%.0f each, at x %.0f and %.0f, y %.0f, of %dx%d, stereo %d",
+			INFO_LOG(Log::G3D, "Cardboard eyes: %.0fx%.0f each, at x %.0f and %.0f, y %.0f, of %dx%d, stereo %d, rotation %d, dp %.0fx%.0f, rect %.0fx%.0f at %.0f,%.0f",
 				cardboardSettings.screenWidth, cardboardSettings.screenHeight, cardboardSettings.leftEyeXPosition,
 				cardboardSettings.rightEyeXPosition, cardboardSettings.screenYPosition, output.pixelWidth, output.pixelHeight,
-				(int)cardboardStereo);
+				(int)cardboardStereo, (int)g_display.rotation, g_display.dp_xres, g_display.dp_yres,
+				rc_.w, rc_.h, rc_.x, rc_.y);
 		}
 	}
 
