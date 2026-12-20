@@ -628,13 +628,27 @@ bool StartVRRender() {
 
 		// The screen is a sheet of a set width, and the bend only changes the radius it curves on, so the
 		// surface keeps its length and the picture keeps its height. Its ends come round towards the eye,
-		// and that is what the eye reads as the curve. The bend stops where the ends stand half a metre
-		// nearer than the middle: from there on the perspective makes the picture visibly wider, since
-		// an edge a metre closer covers more of the view.
+		// and that is what the eye reads as the curve. They stop where they stand less than halfway to the
+		// head: past that a nearly closed screen would wrap round the face, and the nearer ends read as a
+		// wider picture as well.
 		const float arc = 6.28318f * (clampFloat((float)g_Config.iVRScreenSize, 10.0f, 400.0f) / 100.0f);
-		const float bend = 0.0087f + (0.6981f - 0.0087f) * (clampFloat((float)g_Config.iVRScreenCurvature, 0.0f, 100.0f) / 100.0f);
-		const float radius = arc / bend;
 		const float screenDistance = clampFloat(g_Config.fVRScreenDistance, 0.3f, 20.0f);
+		const float maxSag = screenDistance * 0.45f;
+		// The tightest bend this width may take: solve (arc / bend) * (1 - cos(bend / 2)) = maxSag, which
+		// only grows with the bend.
+		float bendMin = 0.0087f;
+		float bendMax = 2.0944f;
+		for (int i = 0; i < 16; i++) {
+			const float mid = (bendMin + bendMax) * 0.5f;
+			const float sag = (arc / mid) * (1.0f - cosf(mid * 0.5f));
+			if (sag > maxSag) {
+				bendMax = mid;
+			} else {
+				bendMin = mid;
+			}
+		}
+		const float bend = 0.0087f + (bendMin - 0.0087f) * (clampFloat((float)g_Config.iVRScreenCurvature, 0.0f, 100.0f) / 100.0f);
+		const float radius = arc / bend;
 		// The layer's pose is the axis of the cylinder and the surface stands a radius in front of it, so
 		// the axis goes a radius back from where the middle of the screen should be. Without that, a long
 		// radius (a big, nearly flat screen) pushes the surface that far away and it shows as a small
