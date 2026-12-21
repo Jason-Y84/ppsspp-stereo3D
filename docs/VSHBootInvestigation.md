@@ -88,9 +88,22 @@ Two separate things:
 
 - **Game**: the memory stick list shows PSP games, PS1 EBOOTs and homebrew with icons and info.
   Homebrew and PS1 games launch from it; PSN titles stop at "The copyright protection information
-  is invalid (8010850E)", since there's no licence (`PSP/LICENSE/*.RIF`). A game that exits goes
+  is invalid (8010850E)", since there's no licence (`PSP/LICENSE/*.RIF`). Converted PS1 EBOOTs
+  (popstation and similar) have no content ID at `DATA.PSP` + 0x560 or DRM type at +0x590, where the
+  XMB looks, only code. `ApplyVshConvertedPS1Patch()` makes game_plugin treat an EBOOT without an ID
+  as free, from 4.00 on; earlier versions still refuse them. PS1 games launch through `sceKernelLoadExecVSHMs5` (API type 0x144) from 6.00, and
+  `sceKernelLoadExecVSHMs4` (0x143) before that. A game that exits goes
   back to the XMB, as on a PSP. The Saved Data Utility lists saves: it needed the raw stick device
   `msstor0p1:/` (pspautotests `io/msstor/msstor`) and `sceSdGetLastIndex` without a key.
+  PSP disc images (ISO, CSO, ZSO, CHD) in PPSSPP's current games folder, or in `ms0:/ISO`
+  (`XmbDiscImageSource`, on the PSP firmware screen, which can also turn it off), are in the list
+  too: the newest ones, up to `MAX_IMAGES`. The XMB sorts them in among the real folders by date. `DiscImageMemstickFileSystem` is `ms0:` with a made-up folder in `PSP/GAME` for each,
+  holding an `EBOOT.PBP` with the disc's icon, pictures, sound and `PARAM.SFO`. The `PARAM.SFO` has its
+  category changed from UG to MG (or "The data is corrupted") and its `PSP_SYSTEM_VER` lowered (or the
+  XMB wants a system update). Launching one boots the disc image, and the XMB comes back with
+  whatever was in the drive before. Deleting one from the XMB fails. With ARK installed, `ms0:/ISO` is
+  left to its vshctrl, which lists the images there. To try it in headless, set `CurrentDirectory` in
+  an ini file given with `--appendconfig`.
 - **Photo**: folders under `PICTURE/` list with thumbnails, and JPEG and PNG open full screen (R
   for the next one). **Camera** (top of the column, `camera_plugin.prx` on `sceUsbCam`) takes
   photos and records movies (R) into `ms0:/DCIM/101MSDCF` (`DSCnnnnn.JPG`, and Motion JPEG

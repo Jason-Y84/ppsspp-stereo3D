@@ -1,11 +1,8 @@
 #include <algorithm>
 #include <mutex>
 
-#include "ppsspp_config.h"
-
 #include "Common/Input/InputState.h"
 #include "Common/Input/KeyCodes.h"
-#include "Common/System/System.h"
 #include "Common/Render/DrawBuffer.h"
 #include "Common/Render/TextureAtlas.h"
 #include "Common/Data/Encoding/Utf8.h"
@@ -1479,14 +1476,38 @@ static std::string FirstLine(const std::string &text) {
 	return text;
 }
 
+void TextEdit::OpenInputDialog() {
+	System_InputBoxGetString(inputDialogToken_, title_, text_, passwordMasking_, [this](std::string_view value, int) {
+		text_ = value;
+		if (text_.size() > maxLen_) {
+			// Don't cut a UTF-8 character in half.
+			int len = 0;
+			while (len < (int)text_.size()) {
+				int next = len;
+				u8_inc(text_.c_str(), &next);
+				if (next > (int)maxLen_) {
+					break;
+				}
+				len = next;
+			}
+			text_.resize(len);
+		}
+		caret_ = (int)text_.size();
+		scrollPos_ = 0;
+		EventParams e{};
+		e.v = this;
+		OnTextChange.Trigger(e);
+	});
+}
+
 bool TextEdit::Touch(const TouchInput &touch) {
 	if (touch.flags & TouchInputFlags::DOWN) {
 		if (bounds_.Contains(touch.x, touch.y)) {
 			SetFocusedView(this, UI::FocusFlags::CAUSE_FORCED, true);
-#if PPSSPP_PLATFORM(ANDROID)
-			// A phone has no keyboard to type on, so the field has to ask for the on-screen one itself.
-			System_ShowKeyboard();
-#endif
+			if (inputDialogToken_ >= 0) {
+				OpenInputDialog();
+				return true;
+			}
 			Bounds textBounds = bounds_.Inset(padding_.left, padding_.top, padding_.right, padding_.bottom);
 			if (textBounds.Contains(touch.x, touch.y)) {
 				int relativeX = touch.x - textBounds.x + scrollPos_;
@@ -1544,6 +1565,10 @@ bool TextEdit::BackspaceWord() {
 bool TextEdit::Key(const KeyInput &input) {
 	if (!HasFocus())
 		return false;
+	if (inputDialogToken_ >= 0 && (input.flags & KeyInputFlags::DOWN) && IsAcceptKey(input)) {
+		OpenInputDialog();
+		return true;
+	}
 	bool textChanged = false;
 	// Process hardcoded navigation keys. These aren't chars.
 	if (input.flags & KeyInputFlags::DOWN) {
@@ -2031,21 +2056,16 @@ bool SliderFloat::Key(const KeyInput &input) {
 }
 
 bool SliderFloat::ApplyKey(InputKeyCode keyCode) {
-	// A setting's own step is what one press moves, when it is finer than the default: the stereo
-	// convergence needs single units while its range spans thousands, and everything else keeps the
-	// coarser fraction of the range so a key press still travels.
-	const float defaultStep = (maxValue_ - minValue_) / 50.0f;
-	const float step = (step_ > 0.0f && step_ < defaultStep) ? step_ : defaultStep;
 	switch (keyCode) {
 	case NKCODE_DPAD_LEFT:
 	case NKCODE_MINUS:
 	case NKCODE_NUMPAD_SUBTRACT:
-		*value_ -= step;
+		*value_ -= (maxValue_ - minValue_) / 50.0f;
 		break;
 	case NKCODE_DPAD_RIGHT:
 	case NKCODE_PLUS:
 	case NKCODE_NUMPAD_ADD:
-		*value_ += step;
+		*value_ += (maxValue_ - minValue_) / 50.0f;
 		break;
 	case NKCODE_PAGE_UP:
 		*value_ -= (maxValue_ - minValue_) / 5.0f;

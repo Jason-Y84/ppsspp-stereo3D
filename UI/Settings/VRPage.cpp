@@ -42,11 +42,16 @@ void BuildVRSettings(SettingsPage *page) {
 	page->Header("VR camera");
 	if (deviceType == DEVICE_TYPE_VR) {
 		page->Setting(&g_Config.fCanvas3DDistance);
+		page->Setting(&g_Config.fVRFieldOfViewPercentage).LiveUpdate();
+		page->Setting(&g_Config.fCameraDistance).LiveUpdate();
+		page->Setting(&g_Config.fCameraHeight).LiveUpdate();
+		page->Setting(&g_Config.fCameraSide).LiveUpdate();
+		page->Setting(&g_Config.fCameraPitch).LiveUpdate();
 	}
 	page->Header("Big screen");
 	page->Setting(&g_Config.fVRScreenDistance);
 	page->Setting(&g_Config.iVRScreenSize);
-	page->Setting(&g_Config.iVRScreenCurvature);	page->Setting(&g_Config.fFieldOfViewPercentage);
+	page->Setting(&g_Config.iVRScreenCurvature);
 	page->Setting(&g_Config.bRescaleHUD);
 	page->Setting(&g_Config.fHeadUpDisplayScale).Enabled(&g_Config.bRescaleHUD);
 	page->Setting(&g_Config.bManualForceVR);

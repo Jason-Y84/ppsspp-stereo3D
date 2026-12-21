@@ -267,7 +267,7 @@ public:
 	bool bDisableHTTPS;
 
 	bool bShrinkIfWindowSmall;
-	bool bSeparateSASThread;
+	bool bSASMixingThread;
 	int iIOTimingMethod;
 	int iLockedCPUSpeed;
 	bool bAutoSaveSymbolMap;
@@ -423,6 +423,9 @@ public:
 	float fRemoteScrollPosition;
 	bool bReportAccurateFreeStorageSpace;
 	int iBloomHack; //0 = off, 1 = safe, 2 = balanced, 3 = aggressive
+	bool b3DCameraHacks;  // Turns on the four below, and the camera offsets. Not on VR.
+	float fFieldOfViewPercentage;
+	float fProjectionAspectRatio;  // Relative to 480:272.
 	int iSkipGPUReadbackMode;  // 0 = off, 1 = skip, 2 = to texture
 	bool bShaderCache;  // Hidden ini-only setting, useful for debugging shader compile times.
 	bool bUberShaderVertex;
@@ -659,6 +662,7 @@ public:
 	bool bEncryptSave;
 	// /CONFIG/SYSTEM/umd_autoboot: whether the VSH starts an inserted disc by itself.
 	bool bVshUmdAutoboot;
+	int iXmbDiscImageSource;  // XmbDiscImageSource
 	// /CONFIG/SYSTEM/XMB (language and button_assign are iLanguage and iButtonPreference).
 	int iXmbThemeType;
 	int iXmbThemeColorMode;
@@ -732,10 +736,10 @@ public:
 	bool bSwapStereoEyes;
 	bool bEnableImmersiveVR;
 	bool bForce72Hz;
-	bool bForceVR;
 	bool bManualForceVR;
 	bool bPassthrough;
 	bool bRescaleHUD;
+	float fVRFieldOfViewPercentage;
 	float fCameraDistance;
 	float fCameraHeight;
 	float fCameraSide;
@@ -744,7 +748,6 @@ public:
 	float fVRScreenDistance;
 	int iVRScreenSize;
 	int iVRScreenCurvature;
-	float fFieldOfViewPercentage;
 	float fHeadUpDisplayScale;
 
 	// Debugger
