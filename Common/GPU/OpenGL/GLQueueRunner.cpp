@@ -658,6 +658,27 @@ retry_depth:
 	switch (status) {
 	case GL_FRAMEBUFFER_COMPLETE:
 		// INFO_LOG(Log::G3D, "Framebuffer verified complete.");
+		if (fbo->numLayers > 1) {
+			// The layers start as uninitialised texture memory, and a PSP clear leaves the alpha channel
+			// alone, so whatever was there stays for the life of the framebuffer. That left the two eyes
+			// with different alpha (God of War's fade reads it) and everything the alpha masks showed
+			// only on one side. The Vulkan backend clears every layer when the render pass starts; do
+			// the same here.
+			glBindFramebuffer(GL_FRAMEBUFFER, fbo->handle);
+			// Clear is gated by these, and the state left behind by the last pass is not ours to assume.
+			glDisable(GL_SCISSOR_TEST);
+			glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+			glDepthMask(GL_TRUE);
+			glStencilMask(0xFF);
+			glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+	#if defined(USING_GLES2)
+			glClearDepthf(0.0f);
+	#else
+			glClearDepth(0.0f);
+	#endif
+			glClearStencil(0);
+			glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+		}
 		break;
 	case GL_FRAMEBUFFER_UNSUPPORTED:
 		ERROR_LOG(Log::G3D, "GL_FRAMEBUFFER_UNSUPPORTED");
