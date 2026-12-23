@@ -2056,16 +2056,21 @@ bool SliderFloat::Key(const KeyInput &input) {
 }
 
 bool SliderFloat::ApplyKey(InputKeyCode keyCode) {
+	// A setting's own step is what one press moves, when it is finer than the default: the stereo
+	// convergence needs single units while its range spans thousands, and everything else keeps the
+	// coarser fraction of the range so a key press still travels.
+	const float defaultStep = (maxValue_ - minValue_) / 50.0f;
+	const float step = (step_ > 0.0f && step_ < defaultStep) ? step_ : defaultStep;
 	switch (keyCode) {
 	case NKCODE_DPAD_LEFT:
 	case NKCODE_MINUS:
 	case NKCODE_NUMPAD_SUBTRACT:
-		*value_ -= (maxValue_ - minValue_) / 50.0f;
+		*value_ -= step;
 		break;
 	case NKCODE_DPAD_RIGHT:
 	case NKCODE_PLUS:
 	case NKCODE_NUMPAD_ADD:
-		*value_ += (maxValue_ - minValue_) / 50.0f;
+		*value_ += step;
 		break;
 	case NKCODE_PAGE_UP:
 		*value_ -= (maxValue_ - minValue_) / 5.0f;
