@@ -139,6 +139,18 @@ u32 GPU_GLES::CheckGPUFeatures() const {
 		features |= GPU_USE_FRAGMENT_TEST_CACHE;
 	}
 
+	if (g_Config.bStereoRendering && draw_->GetDeviceCaps().multiViewSupported) {
+		// Both eyes in one pass, into the layers of an array texture, each draw taking its layer from
+		// gl_ViewID_OVR. GetFramebufferLayers(), the VS_BIT_SIMPLE_STEREO shader key bit and
+		// PresentationCommon all key off the flag.
+		features |= GPU_USE_SINGLE_PASS_STEREO;
+		features |= GPU_USE_SIMPLE_STEREO_PERSPECTIVE;
+		// Framebuffers are sampled as arrays, so a game reading its own render target sees its own eye.
+		features |= GPU_USE_FRAMEBUFFER_ARRAYS;
+	} else if (g_Config.bStereoRendering) {
+		WARN_LOG(Log::G3D, "Stereo rendering is on, but this device has no multiview, so the game stays mono.");
+	}
+
 	// Can't use switch-case in older glsl.
 	if ((gl_extensions.IsGLES && !gl_extensions.GLES3) || (!gl_extensions.IsGLES && !gl_extensions.VersionGEThan(1, 3)))
 		features &= ~GPU_USE_LIGHT_UBERSHADER;

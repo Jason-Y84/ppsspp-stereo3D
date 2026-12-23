@@ -123,6 +123,9 @@ private:
 	const SamplerDef *GetSamplerDef(const char *name) const;
 
 	void Preamble(Slice<const char *> extensions);
+	// Whether this sampler is an array of eyes: a stereo framebuffer, indexed by the one being drawn.
+	bool IsArraySampler(const SamplerDef &def) const;
+	const char *ArrayIndex(bool asFloat) const;
 
 	char *p_;
 	const ShaderLanguageDesc &lang_;

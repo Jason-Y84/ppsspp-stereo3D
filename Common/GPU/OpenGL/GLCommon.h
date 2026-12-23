@@ -123,3 +123,20 @@ extern PFNGLISVERTEXARRAYOESPROC glIsVertexArrayOES;
 #ifndef GL_DEPTH24_STENCIL8_OES
 #define GL_DEPTH24_STENCIL8_OES 0x88F0
 #endif
+
+#ifndef GL_TEXTURE_2D_ARRAY
+#define GL_TEXTURE_2D_ARRAY 0x8C1A
+#endif
+#ifndef GL_MAX_VIEWS_OVR
+#define GL_MAX_VIEWS_OVR 0x9631
+#endif
+
+// From GL_OVR_multiview / GL_OVR_multiview2, which share this one entry point. Named ours because
+// not every platform header or loader declares it (the Switch has no GLEW, and iOS has no OVR).
+#ifdef GL_APIENTRY
+#define PPSSPP_GL_APIENTRY GL_APIENTRY
+#else
+#define PPSSPP_GL_APIENTRY GLAPIENTRY
+#endif
+typedef void (PPSSPP_GL_APIENTRY * PPSSPP_PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC) (GLenum target, GLenum attachment, GLuint texture, GLint level, GLint baseViewIndex, GLsizei numViews);
+extern PPSSPP_PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC glFramebufferTextureMultiviewOVRFunc;

@@ -59,6 +59,7 @@ PPSSPP_PFNGLCLIPCONTROLEXTPROC glClipControlEXTFunc;
 #endif
 
 GLExtensions gl_extensions;
+PPSSPP_PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC glFramebufferTextureMultiviewOVRFunc;
 std::string g_all_gl_extensions;
 static std::set<std::string> g_set_gl_extensions;
 std::string g_all_egl_extensions;
@@ -436,6 +437,28 @@ bool CheckGLExtensions() {
 	gl_extensions.KHR_texture_compression_astc_ldr = g_set_gl_extensions.count("GL_KHR_texture_compression_astc_ldr") != 0;
 	gl_extensions.EXT_texture_compression_s3tc = g_set_gl_extensions.count("GL_EXT_texture_compression_s3tc") != 0;
 	gl_extensions.OES_texture_compression_astc = g_set_gl_extensions.count("GL_OES_texture_compression_astc") != 0;
+
+	// Multiview, for single-pass stereo: a layered render target whose layer the shader picks with
+	// gl_ViewID_OVR. GL_OVR_multiview2 shares the entry point and drops the num_views declaration.
+	gl_extensions.OVR_multiview2 = g_set_gl_extensions.count("GL_OVR_multiview2") != 0;
+	gl_extensions.OVR_multiview = gl_extensions.OVR_multiview2 || g_set_gl_extensions.count("GL_OVR_multiview") != 0;
+	// The layers are an array texture, which is ES 3.0 and desktop GL 3.0.
+	gl_extensions.OVR_multiview = gl_extensions.OVR_multiview && (gl_extensions.IsGLES ? gl_extensions.GLES3 : gl_extensions.VersionGEThan(3, 0));
+#if defined(USING_GLES2) && defined(__ANDROID__)
+	if (gl_extensions.OVR_multiview) {
+		glFramebufferTextureMultiviewOVRFunc = (PPSSPP_PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC)eglGetProcAddress("glFramebufferTextureMultiviewOVR");
+	}
+#elif !defined(USING_GLES2) && !PPSSPP_PLATFORM(SWITCH)
+	if (gl_extensions.OVR_multiview) {
+		// GLEW's pointer, which stays null where the driver doesn't have the extension.
+		glFramebufferTextureMultiviewOVRFunc = (PPSSPP_PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC)(void *)glFramebufferTextureMultiviewOVR;
+	}
+#endif
+	gl_extensions.OVR_multiview = glFramebufferTextureMultiviewOVRFunc != nullptr;
+	gl_extensions.OVR_multiview2 = gl_extensions.OVR_multiview2 && gl_extensions.OVR_multiview;
+	if (gl_extensions.OVR_multiview) {
+		INFO_LOG(Log::G3D, "Multiview supported%s", gl_extensions.OVR_multiview2 ? " (OVR_multiview2)" : "");
+	}
 
 	if (gl_extensions.IsGLES) {
 		gl_extensions.EXT_blend_func_extended = g_set_gl_extensions.count("GL_EXT_blend_func_extended") != 0;

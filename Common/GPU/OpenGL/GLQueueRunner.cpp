@@ -509,25 +509,39 @@ void GLQueueRunner::InitCreateFramebuffer(const GLRInitStep &step) {
 	CHECK_GL_ERROR_IF_DEBUG();
 
 	auto initFBOTexture = [&](GLRTexture &tex, GLint internalFormat, GLenum format, GLenum type, bool linear) {
+		// A multiview framebuffer's attachments are array textures, one layer per view.
+		tex.target = fbo->numLayers > 1 ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
 		glGenTextures(1, &tex.texture);
-		tex.target = GL_TEXTURE_2D;
 		tex.maxLod = 0.0f;
 
 		// Create the surfaces.
-		glBindTexture(GL_TEXTURE_2D, tex.texture);
-		glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, fbo->width, fbo->height, 0, format, type, nullptr);
+		glBindTexture(tex.target, tex.texture);
+		if (tex.target == GL_TEXTURE_2D_ARRAY) {
+			glTexImage3D(tex.target, 0, internalFormat, fbo->width, fbo->height, fbo->numLayers, 0, format, type, nullptr);
+		} else {
+			glTexImage2D(tex.target, 0, internalFormat, fbo->width, fbo->height, 0, format, type, nullptr);
+		}
 
 		tex.wrapS = GL_CLAMP_TO_EDGE;
 		tex.wrapT = GL_CLAMP_TO_EDGE;
 		tex.magFilter = linear ? GL_LINEAR : GL_NEAREST;
 		tex.minFilter = linear ? GL_LINEAR : GL_NEAREST;
 
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, tex.wrapS);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, tex.wrapT);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, tex.magFilter);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, tex.minFilter);
+		glTexParameteri(tex.target, GL_TEXTURE_WRAP_S, tex.wrapS);
+		glTexParameteri(tex.target, GL_TEXTURE_WRAP_T, tex.wrapT);
+		glTexParameteri(tex.target, GL_TEXTURE_MAG_FILTER, tex.magFilter);
+		glTexParameteri(tex.target, GL_TEXTURE_MIN_FILTER, tex.minFilter);
 		if (!gl_extensions.IsGLES || gl_extensions.GLES3) {
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+			glTexParameteri(tex.target, GL_TEXTURE_MAX_LEVEL, 0);
+		}
+	};
+
+	// Attaches an attachment so that every view renders into its own layer.
+	auto attachTexture = [&](GLenum attachment, GLRTexture &tex) {
+		if (fbo->numLayers > 1) {
+			glFramebufferTextureMultiviewOVRFunc(GL_FRAMEBUFFER, attachment, tex.texture, 0, 0, fbo->numLayers);
+		} else {
+			glFramebufferTexture2D(GL_FRAMEBUFFER, attachment, GL_TEXTURE_2D, tex.texture, 0);
 		}
 	};
 
@@ -545,7 +559,7 @@ retry_depth:
 
 		// Bind it all together
 		glBindFramebuffer(GL_FRAMEBUFFER, fbo->handle);
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fbo->color_texture.texture, 0);
+		attachTexture(GL_COLOR_ATTACHMENT0, fbo->color_texture);
 		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
 		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, 0);
 	} else if (gl_extensions.IsGLES) {
@@ -563,9 +577,9 @@ retry_depth:
 
 			// Bind it all together
 			glBindFramebuffer(GL_FRAMEBUFFER, fbo->handle);
-			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fbo->color_texture.texture, 0);
+			attachTexture(GL_COLOR_ATTACHMENT0, fbo->color_texture);
 			if (gl_extensions.GLES3) {
-				glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, fbo->z_stencil_texture.texture, 0);
+				attachTexture(GL_DEPTH_STENCIL_ATTACHMENT, fbo->z_stencil_texture);
 			} else {
 				glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, fbo->z_stencil_texture.texture, 0);
 				glFramebufferTexture2D(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, fbo->z_stencil_texture.texture, 0);
@@ -582,7 +596,7 @@ retry_depth:
 
 			// Bind it all together
 			glBindFramebuffer(GL_FRAMEBUFFER, fbo->handle);
-			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fbo->color_texture.texture, 0);
+			attachTexture(GL_COLOR_ATTACHMENT0, fbo->color_texture);
 			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, fbo->z_stencil_buffer);
 			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, fbo->z_stencil_buffer);
 		} else {
@@ -602,7 +616,7 @@ retry_depth:
 
 			// Bind it all together
 			glBindFramebuffer(GL_FRAMEBUFFER, fbo->handle);
-			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fbo->color_texture.texture, 0);
+			attachTexture(GL_COLOR_ATTACHMENT0, fbo->color_texture);
 			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, fbo->z_buffer);
 			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, fbo->stencil_buffer);
 		}
@@ -616,8 +630,8 @@ retry_depth:
 
 		// Bind it all together
 		glBindFramebuffer(GL_FRAMEBUFFER, fbo->handle);
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fbo->color_texture.texture, 0);
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, fbo->z_stencil_texture.texture, 0);
+		attachTexture(GL_COLOR_ATTACHMENT0, fbo->color_texture);
+		attachTexture(GL_DEPTH_STENCIL_ATTACHMENT, fbo->z_stencil_texture);
 	} else {
 		fbo->stencil_buffer = 0;
 		fbo->z_buffer = 0;
@@ -659,6 +673,9 @@ retry_depth:
 	// Unbind state we don't need
 	glBindRenderbuffer(GL_RENDERBUFFER, 0);
 	glBindTexture(GL_TEXTURE_2D, 0);
+	if (fbo->numLayers > 1) {
+		glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+	}
 	CHECK_GL_ERROR_IF_DEBUG();
 
 	currentDrawHandle_ = fbo->handle;
@@ -773,11 +790,31 @@ void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &f
 
 void GLQueueRunner::PerformBlit(const GLRStep &step) {
 	CHECK_GL_ERROR_IF_DEBUG();
+	// Blits are scissored, and between render passes the scissor test is still on (with the last pass's rectangle).
+	if (step.blit.src->numLayers > 1 || step.blit.dst->numLayers > 1) {
+		if (scissorTestOn_)
+			glDisable(GL_SCISSOR_TEST);
+		PerformBlitLayers(step);
+		if (scissorTestOn_)
+			glEnable(GL_SCISSOR_TEST);
+		return;
+	}
+
 	// Without FBO_ARB / GLES3, this will collide with bind_for_read, but there's nothing
 	// in ES 2.0 that actually separate them anyway of course, so doesn't matter.
 	fbo_bind_fb_target(false, step.blit.dst->handle);
 	fbo_bind_fb_target(true, step.blit.src->handle);
 
+	if (scissorTestOn_) {
+		glDisable(GL_SCISSOR_TEST);
+	}
+	BlitFramebuffers(step);
+	if (scissorTestOn_) {
+		glEnable(GL_SCISSOR_TEST);
+	}
+}
+
+void GLQueueRunner::BlitFramebuffers(const GLRStep &step) {
 	int srcX1 = step.blit.srcRect.x;
 	int srcY1 = step.blit.srcRect.y;
 	int srcX2 = step.blit.srcRect.x + step.blit.srcRect.w;
@@ -787,10 +824,6 @@ void GLQueueRunner::PerformBlit(const GLRStep &step) {
 	int dstX2 = step.blit.dstRect.x + step.blit.dstRect.w;
 	int dstY2 = step.blit.dstRect.y + step.blit.dstRect.h;
 
-	// Blits are scissored, and between render passes the scissor test is still on (with the last pass's rectangle).
-	if (scissorTestOn_) {
-		glDisable(GL_SCISSOR_TEST);
-	}
 	if (gl_extensions.blitFramebuffer) {
 		glBlitFramebuffer(srcX1, srcY1, srcX2, srcY2, dstX1, dstY1, dstX2, dstY2, step.blit.aspectMask, step.blit.filter ? GL_LINEAR : GL_NEAREST);
 		CHECK_GL_ERROR_IF_DEBUG();
@@ -802,9 +835,52 @@ void GLQueueRunner::PerformBlit(const GLRStep &step) {
 	} else {
 		ERROR_LOG(Log::G3D, "GLQueueRunner: Tried to blit without the capability");
 	}
-	if (scissorTestOn_) {
-		glEnable(GL_SCISSOR_TEST);
+}
+
+void GLQueueRunner::BindFramebufferLayer(GLuint fbo, GLRFramebuffer *framebuffer, int layer) {
+	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+
+	auto attach = [](GLenum attachment, GLRTexture &tex, int layer) {
+		if (tex.target == GL_TEXTURE_2D_ARRAY) {
+			glFramebufferTextureLayer(GL_FRAMEBUFFER, attachment, tex.texture, 0, layer);
+		} else {
+			glFramebufferTexture2D(GL_FRAMEBUFFER, attachment, GL_TEXTURE_2D, tex.texture, 0);
+		}
+	};
+	// The colour attachment goes on regardless: a depth or stencil blit still wants both sides complete.
+	attach(GL_COLOR_ATTACHMENT0, framebuffer->color_texture, layer);
+	if (framebuffer->z_stencil_texture.texture) {
+		attach(GL_DEPTH_STENCIL_ATTACHMENT, framebuffer->z_stencil_texture, layer);
+	} else {
+		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, framebuffer->z_stencil_buffer);
+		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, framebuffer->z_stencil_buffer);
 	}
+}
+
+// A multiview framebuffer can't be the source or the destination of a blit, so each layer is attached
+// on its own to a plain framebuffer and the blit is done once per layer. A side with a single layer
+// gives the same picture to every layer of the other.
+void GLQueueRunner::PerformBlitLayers(const GLRStep &step) {
+	GLRFramebuffer *src = step.blit.src;
+	GLRFramebuffer *dst = step.blit.dst;
+	if (!layerReadFbo_) {
+		glGenFramebuffers(1, &layerReadFbo_);
+		glGenFramebuffers(1, &layerDrawFbo_);
+	}
+
+	const int layers = src->numLayers > dst->numLayers ? src->numLayers : dst->numLayers;
+	for (int layer = 0; layer < layers; ++layer) {
+		BindFramebufferLayer(layerReadFbo_, src, src->numLayers > 1 ? layer : 0);
+		BindFramebufferLayer(layerDrawFbo_, dst, dst->numLayers > 1 ? layer : 0);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layerDrawFbo_);
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, layerReadFbo_);
+		BlitFramebuffers(step);
+	}
+
+	// These two took over both targets, so make the next bind happen for real.
+	currentReadHandle_ = 0;
+	currentDrawHandle_ = 0;
+	curFB_ = nullptr;
 }
 
 static void EnableDisableVertexArrays(uint32_t prevAttr, uint32_t newAttr) {
@@ -1194,12 +1270,12 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 			}
 			if (c.bind_fb_texture.aspect == GL_COLOR_BUFFER_BIT) {
 				if (curTex[slot] != &c.bind_fb_texture.framebuffer->color_texture) {
-					glBindTexture(GL_TEXTURE_2D, c.bind_fb_texture.framebuffer->color_texture.texture);
+					glBindTexture(c.bind_fb_texture.framebuffer->color_texture.target, c.bind_fb_texture.framebuffer->color_texture.texture);
 					curTex[slot] = &c.bind_fb_texture.framebuffer->color_texture;
 				}
 			} else if (c.bind_fb_texture.aspect == GL_DEPTH_BUFFER_BIT) {
 				if (curTex[slot] != &c.bind_fb_texture.framebuffer->z_stencil_texture) {
-					glBindTexture(GL_TEXTURE_2D, c.bind_fb_texture.framebuffer->z_stencil_texture.texture);
+					glBindTexture(c.bind_fb_texture.framebuffer->z_stencil_texture.target, c.bind_fb_texture.framebuffer->z_stencil_texture.texture);
 					curTex[slot] = &c.bind_fb_texture.framebuffer->z_stencil_texture;
 				}
 				// This should be uncommon, so always set the mode (where it exists).
@@ -1208,7 +1284,7 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				}
 			} else if (c.bind_fb_texture.aspect == GL_STENCIL_BUFFER_BIT) {
 				if (curTex[slot] != &c.bind_fb_texture.framebuffer->z_stencil_texture) {
-					glBindTexture(GL_TEXTURE_2D, c.bind_fb_texture.framebuffer->z_stencil_texture.texture);
+					glBindTexture(c.bind_fb_texture.framebuffer->z_stencil_texture.target, c.bind_fb_texture.framebuffer->z_stencil_texture.texture);
 					curTex[slot] = &c.bind_fb_texture.framebuffer->z_stencil_texture;
 				}
 				// This should be uncommon, so always set the mode (where it exists).
@@ -1529,6 +1605,10 @@ void GLQueueRunner::PerformCopy(const GLRStep &step) {
 	// copies 30 times a frame (57 against 23 ms on a Mali-G52). Copying from the framebuffer doesn't, and is no slower
 	// on Adreno. It can't copy within one framebuffer, since that would read the texture it writes.
 	if (step.copy.aspectMask == GL_COLOR_BUFFER_BIT && src != dst) {
+		if (src->numLayers > 1 || dst->numLayers > 1) {
+			PerformCopyLayers(step);
+			return;
+		}
 		fbo_bind_fb_target(true, src->handle);
 		glActiveTexture(GL_TEXTURE0);
 		glBindTexture(GL_TEXTURE_2D, dstTex);
@@ -1561,6 +1641,43 @@ void GLQueueRunner::PerformCopy(const GLRStep &step) {
 			srcRect.w, srcRect.h, depth);
 	}
 #endif
+	CHECK_GL_ERROR_IF_DEBUG();
+}
+
+// A multiview framebuffer can't be the source of a copy, so its layers are attached on their own to a
+// plain framebuffer and copied one at a time. A side with a single layer uses the same picture for
+// every layer of the other.
+void GLQueueRunner::PerformCopyLayers(const GLRStep &step) {
+	GLRFramebuffer *src = step.copy.src;
+	GLRFramebuffer *dst = step.copy.dst;
+	const GLRect2D &srcRect = step.copy.srcRect;
+	const GLOffset2D &dstPos = step.copy.dstPos;
+	if (!layerReadFbo_) {
+		glGenFramebuffers(1, &layerReadFbo_);
+	}
+
+	glActiveTexture(GL_TEXTURE0);
+	if (dst->numLayers > 1) {
+		glBindTexture(GL_TEXTURE_2D_ARRAY, dst->color_texture.texture);
+	}
+	const int layers = src->numLayers > dst->numLayers ? src->numLayers : dst->numLayers;
+	for (int layer = 0; layer < layers; ++layer) {
+		BindFramebufferLayer(layerReadFbo_, src, src->numLayers > 1 ? layer : 0);
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, layerReadFbo_);
+		if (dst->numLayers > 1) {
+			glCopyTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, dstPos.x, dstPos.y, layer, srcRect.x, srcRect.y, srcRect.w, srcRect.h);
+		} else {
+			glBindTexture(GL_TEXTURE_2D, dst->color_texture.texture);
+			glCopyTexSubImage2D(GL_TEXTURE_2D, 0, dstPos.x, dstPos.y, srcRect.x, srcRect.y, srcRect.w, srcRect.h);
+			glBindTexture(GL_TEXTURE_2D, 0);
+		}
+	}
+	if (dst->numLayers > 1) {
+		glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+	}
+	currentReadHandle_ = 0;
+	currentDrawHandle_ = 0;
+	curFB_ = nullptr;
 	CHECK_GL_ERROR_IF_DEBUG();
 }
 

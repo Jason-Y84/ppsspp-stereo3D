@@ -81,6 +81,14 @@ public:
 	int u_blendFixB;
 	int u_fbotexSize;
 
+	// Single-pass stereo: this draw's horizontal separation and convergence.
+	int u_stereoX;
+	int u_stereoY;
+	int u_stereoDepth;
+
+	// The pixel shader's ID, for the hunt list and the stereo decision.
+	FShaderID fsid_;
+
 	// Shader depal
 	int u_pal;  // the texture
 	int u_depal_mask_shift_off_fmt;  // the params

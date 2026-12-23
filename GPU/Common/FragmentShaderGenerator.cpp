@@ -93,6 +93,10 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 			// The only use of layout (depth_...)
 			extensions.push_back("#extension GL_ARB_conservative_depth : enable\n");
 		}
+		if (useStereo && gl_extensions.OVR_multiview) {
+			// gl_ViewID_OVR, which picks this fragment's layer of a stereo framebuffer's array.
+			extensions.push_back(gl_extensions.OVR_multiview2 ? "#extension GL_OVR_multiview2 : enable" : "#extension GL_OVR_multiview : enable");
+		}
 	} 
 
 	ShaderWriterFlags flags = ShaderWriterFlags::NONE;
@@ -100,6 +104,10 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		flags |= ShaderWriterFlags::FS_AUTO_STEREO;
 	}
 
+	// This fragment's eye, spelled the way the target language names it. It indexes the layer of a
+	// stereo framebuffer, which both backends that do arrays keep as one texture.
+	const char *arrayIndexExpr = compat.shaderLanguage == GLSL_VULKAN ? "float(gl_ViewIndex)" : "float(gl_ViewID_OVR)";
+	const char *arrayIndexIntExpr = compat.shaderLanguage == GLSL_VULKAN ? "int(gl_ViewIndex)" : "int(gl_ViewID_OVR)";
 	ShaderWriter p(buffer, compat, ShaderStage::Fragment, extensions, flags);
 	p.C("// %").W(id.Description()).endl();
 
@@ -122,8 +130,8 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		*errorString = "Invalid combination of 3D texture and array texture, shouldn't happen";
 		return false;
 	}
-	if (compat.shaderLanguage != ShaderLanguage::GLSL_VULKAN && arrayTexture) {
-		*errorString = "We only do array textures for framebuffers in Vulkan.";
+	if (compat.shaderLanguage != ShaderLanguage::GLSL_VULKAN && arrayTexture && !(compat.shaderLanguage == GLSL_3xx && gl_extensions.OVR_multiview)) {
+		*errorString = "We only do array textures for framebuffers in Vulkan, or on OpenGL with OVR_multiview.";
 		return false;
 	}
 
@@ -347,6 +355,9 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 			if (texture3D) {
 				// For whatever reason, a precision specifier is required here.
 				WRITE(p, "uniform lowp sampler3D tex;\n");
+			} else if (arrayTexture) {
+				// The game drew this to a stereo framebuffer, so the texture has a layer per eye.
+				WRITE(p, "uniform lowp sampler2DArray tex;\n");
 			} else {
 				WRITE(p, "uniform sampler2D tex;\n");
 			}
@@ -358,7 +369,12 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 			if (!compat.texelFetch) {
 				WRITE(p, "uniform vec2 u_fbotexSize;\n");
 			}
-			WRITE(p, "uniform sampler2D fbotex;\n");
+			if (useStereo) {
+				// GLSL ES 3.00 has no default precision for array samplers, unlike sampler2D.
+				WRITE(p, "uniform lowp sampler2DArray fbotex;\n");
+			} else {
+				WRITE(p, "uniform sampler2D fbotex;\n");
+			}
 		}
 
 		if (!isModeClear && replaceBlend > REPLACE_BLEND_STANDARD) {
@@ -572,8 +588,8 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 	if (readFramebufferTex) {
 		if (compat.shaderLanguage == HLSL_D3D11) {
 			WRITE(p, "  vec4 destColor = fbotex.Load(int3((int)gl_FragCoord.x, (int)gl_FragCoord.y, 0));\n");
-		} else if (compat.shaderLanguage == GLSL_VULKAN) {
-			WRITE(p, "  lowp vec4 destColor = %s(fbotex, ivec3(gl_FragCoord.x, gl_FragCoord.y, %s), 0);\n", compat.texelFetch, useStereo ? "float(gl_ViewIndex)" : "0");
+		} else if (compat.shaderLanguage == GLSL_VULKAN || (useStereo && compat.shaderLanguage == GLSL_3xx)) {
+			WRITE(p, "  lowp vec4 destColor = %s(fbotex, ivec3(gl_FragCoord.x, gl_FragCoord.y, %s), 0);\n", compat.texelFetch, useStereo ? arrayIndexIntExpr : "0");
 		} else if (!compat.texelFetch) {
 			WRITE(p, "  lowp vec4 destColor = %s(fbotex, gl_FragCoord.xy * u_fbotexSize.xy);\n", compat.texture);
 		} else {
@@ -678,9 +694,9 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 							WRITE(p, "  vec4 t = %s(tex, vec3(%s.xy, u_mipBias));\n", compat.texture3D, texcoord);
 						}
 					} else if (arrayTexture) {
-						_dbg_assert_(compat.shaderLanguage == GLSL_VULKAN);
-						// Used for stereo rendering.
-						const char *arrayIndex = useStereo ? "float(gl_ViewIndex)" : "0.0";
+						// Used for stereo rendering, where the framebuffer being sampled has a layer per eye.
+						_dbg_assert_(compat.shaderLanguage == GLSL_VULKAN || compat.shaderLanguage == GLSL_3xx);
+						const char *arrayIndex = useStereo ? arrayIndexExpr : "0.0";
 						if (doTextureProjection) {
 							// There's no textureProj for array textures, so we need to emulate it.
 							// Should be fine on any Vulkan-compatible hardware.

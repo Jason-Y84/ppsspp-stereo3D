@@ -103,17 +103,29 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 
 	bool useSimpleStereo = id.Bit(VS_BIT_SIMPLE_STEREO);
 
+	// The eye a draw is for, as the language spells it: the layer of a multiview render target.
+	const char *viewIndex = nullptr;
 	if (useSimpleStereo) {
-		if (compat.shaderLanguage != ShaderLanguage::GLSL_VULKAN) {
-			*errorString = "Multiview only supported with Vulkan for now";
+		if (compat.shaderLanguage == ShaderLanguage::GLSL_VULKAN) {
+			extensions.push_back("#extension GL_EXT_multiview : enable");
+			viewIndex = "gl_ViewIndex";
+		} else if (ShaderLanguageIsOpenGL(compat.shaderLanguage) && gl_extensions.OVR_multiview) {
+			extensions.push_back(gl_extensions.OVR_multiview2 ? "#extension GL_OVR_multiview2 : enable" : "#extension GL_OVR_multiview : enable");
+			viewIndex = "gl_ViewID_OVR";
+		} else {
+			*errorString = "Multiview is only supported with Vulkan, or OpenGL with OVR_multiview";
 			return false;
 		}
-		extensions.push_back("#extension GL_EXT_multiview : enable");
 	}
 
 	ShaderWriter p(buffer, compat, ShaderStage::Vertex, extensions);
 
 	p.C("// %").W(id.Description()).endl();
+
+	if (useSimpleStereo && viewIndex && compat.shaderLanguage != GLSL_VULKAN && !gl_extensions.OVR_multiview2) {
+		// GL_OVR_multiview wants the view count declared; GL_OVR_multiview2 made it optional.
+		p.C("layout(num_views = 2) in;\n");
+	}
 
 	bool lmode = id.Bit(VS_BIT_LMODE);
 
@@ -362,6 +374,14 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		WRITE(p, "uniform highp vec2 u_minZmaxZ;\n");
 		*uniformMask |= DIRTY_RASTER_OFFSET;  // this flag is shared with raster offset.
 
+		if (id.Bit(VS_BIT_SIMPLE_STEREO)) {
+			// Per-eye separation and convergence. They live in a uniform block on Vulkan (ub_vrStr)
+			// and are separate uniforms here, so they're declared in both places.
+			WRITE(p, "uniform mediump float u_stereoX;\n");
+			WRITE(p, "uniform mediump float u_stereoY;\n");
+			WRITE(p, "uniform mediump float u_stereoDepth;\n");
+		}
+
 		if (!isModeThrough) {
 			WRITE(p, "uniform vec2 u_rasterOffset;\n");
 			*uniformMask |= DIRTY_RASTER_OFFSET;
@@ -568,7 +588,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			WRITE(p, "  vec4 outPos = mul(u_proj, viewPos);\n");
 		}
 
-		if (useSimpleStereo && compat.shaderLanguage == GLSL_VULKAN) {
+		if (useSimpleStereo && viewIndex) {
 			// Horizontal offset proportional to the depth in clip w, around the convergence
 			// plane. Zero parallax at u_stereoY, positive parallax further away. A draw that
 			// follows the picture's depth brings its own convergence instead: that one is a
@@ -576,7 +596,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			// The big screen's pair takes the same offset, there as the separation between the two
 			// layers the pair is composed from.
 			WRITE(p, "  float stereoConv = u_stereoDepth >= 0.0 ? outPos.w * clamp(u_stereoDepth, 0.0, 2.0) : u_stereoY;\n");
-			WRITE(p, "  outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * (outPos.w - stereoConv);\n");
+			WRITE(p, "  outPos.x += float(%s * 2 - 1) * u_stereoX * (outPos.w - stereoConv);\n", viewIndex);
 		}
 
 		// We're in clip space, so here we check for clipping. We check if the actual hardware will clip.
@@ -1023,7 +1043,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 	// Convert to NDC space, using the framebuffer offset and (inverse size * 2) stored in u_xywh.
 	WRITE(p, "  outPos.xy = (((outPos.xy + u_xywh.xy) * u_xywh.zw) - vec2(1.0, 1.0)) * outPos.w;\n");
 
-	if (useSimpleStereo && !useHWTransform && compat.shaderLanguage == GLSL_VULKAN) {
+	if (useSimpleStereo && !useHWTransform && viewIndex) {
 		// These vertices arrive already projected (through mode, or the CPU transformed them), so the
 		// offset goes in here, after the NDC conversion. u_stereoX is zero for every draw whose pixel
 		// shader didn't opt in, which is how the HUD stays at screen depth while lighting drawn in
@@ -1034,7 +1054,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		// scene, which against a small w reaches tens, from throwing the whole draw off screen.
 		WRITE(p, "  float stereoW = max(outPos.w, 1e-6);\n");
 		WRITE(p, "  float stereoConv = u_stereoDepth >= 0.0 ? stereoW * clamp(u_stereoDepth, 0.0, 2.0) : u_stereoY;\n");
-		WRITE(p, "  outPos.x += float(gl_ViewIndex * 2 - 1) * u_stereoX * clamp(stereoW - stereoConv, -stereoW, stereoW);\n");
+		WRITE(p, "  outPos.x += float(%s * 2 - 1) * u_stereoX * clamp(stereoW - stereoConv, -stereoW, stereoW);\n", viewIndex);
 	}
 
 	if (gstate_c.Use(GPU_ROUND_DEPTH_TO_16BIT)) {

@@ -45,6 +45,7 @@
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
 #include "GPU/Common/ShaderUniforms.h"
+#include "GPU/Common/ShaderHunt.h"
 #include "GPU/Common/TransformCommon.h"
 #include "GPU/GLES/ShaderManagerGLES.h"
 #include "GPU/GLES/DrawEngineGLES.h"
@@ -159,6 +160,11 @@ LinkedShader::LinkedShader(GLRenderManager *render, VShaderID VSID, Shader *vs, 
 	queries.push_back({ &u_depal_mask_shift_off_fmt, "u_depal_mask_shift_off_fmt" });
 	queries.push_back({ &u_mipBias, "u_mipBias" });
 	queries.push_back({ &u_texLodBias, "u_texLodBias" });
+	queries.push_back({ &u_stereoX, "u_stereoX" });
+	queries.push_back({ &u_stereoY, "u_stereoY" });
+	queries.push_back({ &u_stereoDepth, "u_stereoDepth" });
+
+	fsid_ = FSID;
 
 	attrMask = vs->GetAttrMask();
 	availableUniforms = vs->GetUniformMask() | fs->GetUniformMask();
@@ -294,6 +300,21 @@ void LinkedShader::use(const ShaderID &VSID) const {
 void LinkedShader::UpdateUniforms(const ShaderID &vsid, const ShaderLanguageDesc &shaderLanguage, bool pixelMapped) {
 	u64 dirty = dirtyUniforms & availableUniforms;
 	dirtyUniforms = 0;
+
+	if (gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+		// Read from the settings every draw, so a value changed in the pause menu reaches the next
+		// one. A software transform draw takes the offset only when its pixel shader opted in, which
+		// is what StereoUpdateUniforms works out; on Vulkan the same numbers ride in a uniform block.
+		const bool hwTransform = useHWTransform_;
+		const bool psWantsStereo = ShaderHunt::PsWantsStereo(fsid_.ToUint64());
+		const bool vsWantsStereo = ShaderHunt::VsWantsStereo(fsid_.ToUint64());
+		const bool psWantsFlat = ShaderHunt::PsWantsFlat(fsid_.ToUint64());
+		UB_VS_VR vr{};
+		StereoUpdateUniforms(&vr, vsid.ToUint64(), fsid_.ToUint64(), hwTransform, psWantsStereo, vsWantsStereo, psWantsFlat);
+		render_->SetUniformF1(&u_stereoX, vr.stereoX);
+		render_->SetUniformF1(&u_stereoY, vr.stereoY);
+		render_->SetUniformF1(&u_stereoDepth, vr.stereoDepth);
+	}
 
 	if (!dirty)
 		return;

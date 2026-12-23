@@ -396,7 +396,11 @@ private:
 	void PerformBindFramebufferAsRenderTarget(const GLRStep &pass);
 	void PerformRenderPass(const GLRStep &pass, bool first, bool last, GLQueueProfileContext &profile);
 	void PerformCopy(const GLRStep &pass);
+	void PerformCopyLayers(const GLRStep &pass);
 	void PerformBlit(const GLRStep &pass);
+	void BlitFramebuffers(const GLRStep &pass);
+	void PerformBlitLayers(const GLRStep &pass);
+	void BindFramebufferLayer(GLuint fbo, GLRFramebuffer *framebuffer, int layer);
 	void PerformReadback(const GLRStep &pass);
 	void PerformReadbackImage(const GLRStep &pass);
 
@@ -408,6 +412,10 @@ private:
 	std::string StepToString(const GLRStep &step) const;
 
 	GLRFramebuffer *curFB_ = nullptr;
+
+	// Used to blit a multiview framebuffer one layer at a time.
+	GLuint layerReadFbo_ = 0;
+	GLuint layerDrawFbo_ = 0;
 
 	GLuint globalVAO_ = 0;
 

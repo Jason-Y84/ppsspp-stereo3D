@@ -778,6 +778,16 @@ OpenGLContext::OpenGLContext(bool canChangeSwapInterval) : renderManager_(frameT
 		}
 	}
 
+	// Single-pass stereo renders both eyes into the layers of one array texture, and the shaders pick
+	// their layer with gl_ViewID_OVR. The layout qualifier that needs is GLSL ES 3.00 / GLSL 3.30,
+	// which is what GLSL_3xx means here.
+	caps_.multiViewSupported = gl_extensions.OVR_multiview && shaderLanguageDesc_.shaderLanguage == GLSL_3xx;
+	if (caps_.multiViewSupported) {
+		GLint maxViews = 0;
+		glGetIntegerv(GL_MAX_VIEWS_OVR, &maxViews);
+		caps_.multiViewSupported = maxViews >= 2;
+	}
+
 	// NOTE: We only support framebuffer fetch on ES3 due to past issues..
 	// Adreno 5xx (seen on a 506, driver V@145) can fetch black instead of what an earlier draw in the same pass
 	// wrote there, so it gets framebuffer copies instead.
@@ -1615,10 +1625,10 @@ void OpenGLInputLayout::Compile(const InputLayoutDesc &desc) {
 Framebuffer *OpenGLContext::CreateFramebuffer(const FramebufferDesc &desc) {
 	CheckGLExtensions();
 
-	// TODO: Support multiview later. (It's our only use case for multi layers).
-	_dbg_assert_(desc.numLayers == 1);
+	// Two layers are a multiview framebuffer, which single-pass stereo is the only user of.
+	_dbg_assert_(desc.numLayers == 1 || (desc.numLayers == 2 && caps_.multiViewSupported));
 
-	GLRFramebuffer *framebuffer = renderManager_.CreateFramebuffer(desc.width, desc.height, desc.z_stencil, desc.tag);
+	GLRFramebuffer *framebuffer = renderManager_.CreateFramebuffer(desc.width, desc.height, desc.numLayers, desc.z_stencil, desc.tag);
 	OpenGLFramebuffer *fbo = new OpenGLFramebuffer(&renderManager_, framebuffer);
 	return fbo;
 }

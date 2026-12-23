@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <sstream>
 
 #include "ppsspp_config.h"
 #include "Common/GPU/thin3d.h"
@@ -809,11 +810,45 @@ void PresentationCommon::DestroyStereoShader() {
 	stereoShaderInfo_ = nullptr;
 }
 
+// The stereo shaders read both layers of a stereo framebuffer, which is one array texture, so they are
+// written in the language that has array samplers (Vulkan GLSL). glslang can't parse sampler2DArray as
+// the GLSL 1.0 the rest of the post shaders are written in, so the few things that differ are rewritten
+// here, the same way ConvertToVulkanGLSL() does for the Vulkan side.
+static std::string ConvertArraySamplerShader(const std::string &src, const ShaderLanguageDesc &desc, ShaderStage stage) {
+	std::stringstream out;
+	out << "#version " << desc.glslVersionNumber << (desc.gles ? " es" : "") << "\n";
+	if (stage == ShaderStage::Fragment) {
+		// GLSL ES 3.00 has no default precision for array samplers, unlike sampler2D.
+		out << "precision mediump float;\nprecision lowp sampler2DArray;\nout vec4 fragColor0;\n";
+	}
+
+	std::stringstream in(src);
+	std::string line;
+	while (std::getline(in, line)) {
+		if (!line.compare(0, 8, "varying ")) {
+			line = std::string(stage == ShaderStage::Fragment ? "in " : "out ") + line.substr(8);
+		}
+		size_t pos;
+		while ((pos = line.find("gl_FragColor")) != std::string::npos) {
+			line.replace(pos, 12, "fragColor0");
+		}
+		while ((pos = line.find("texture2D(")) != std::string::npos) {
+			line.replace(pos, 10, "texture(");
+		}
+		out << line << "\n";
+	}
+	return out.str();
+}
+
 Draw::ShaderModule *PresentationCommon::CompileShaderModule(ShaderStage stage, ShaderLanguage lang, const std::string &src, std::string *errorString) const {
 	std::string translated = src;
 	if (lang != lang_) {
-		// Gonna have to upconvert the shader.
-		if (!TranslateShader(&translated, lang_, draw_->GetShaderLanguageDesc(), nullptr, src, lang, stage, errorString)) {
+		if (lang_ == GLSL_3xx && src.find("sampler2DArray") != std::string::npos) {
+			// The stereo shaders sample both layers of the framebuffer, so they are written in the
+			// language that has array samplers (Vulkan GLSL), which glslang can't parse as GLSL 1.0.
+			translated = ConvertArraySamplerShader(src, draw_->GetShaderLanguageDesc(), stage);
+		} else if (!TranslateShader(&translated, lang_, draw_->GetShaderLanguageDesc(), nullptr, src, lang, stage, errorString)) {
+			// Gonna have to upconvert the shader.
 			ERROR_LOG(Log::FrameBuf, "Failed to translate post-shader. Error string: '%s'\nSource code:\n%s\n", errorString->c_str(), src.c_str());
 			return nullptr;
 		}
@@ -998,8 +1033,10 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	// the eyes, and run per eye the last pass can write each eye at the size it has on screen. The
 	// combining shaders (anaglyph) mix the two eyes inside one fragment, and frame blending would need a
 	// history per eye, so those still bypass the chain.
+	// OpenGL has no texture views, so it can't sample one layer of the stereo framebuffer on its own,
+	// which the per-eye chain needs. It runs the combining shader only, without the post shader.
 	stereoPostShader_ = useStereo && GetStereoOutputLayout() != StereoOutputLayout::None && usePostShader_ &&
-		previousFramebuffers_.empty() && !UseCardboard(config) &&
+		previousFramebuffers_.empty() && !UseCardboard(config) && !ShaderLanguageIsOpenGL(lang_) &&
 		!(flags & (OutputFlags::RB_SWIZZLE | OutputFlags::NO_POST_SHADER));
 	FRect eyeRects[2];
 	if (stereoPostShader_) {

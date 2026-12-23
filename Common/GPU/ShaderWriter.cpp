@@ -384,6 +384,25 @@ void ShaderWriter::ApplySamplerMetadata(Slice<SamplerDef> samplers) {
 	samplerDefs_ = samplers;
 }
 
+// A stereo framebuffer is one array texture with a layer per eye, and gl_ViewID_OVR is the eye being
+// drawn. Only the backends that render both eyes in one pass have one, which is what FS_AUTO_STEREO marks.
+bool ShaderWriter::IsArraySampler(const SamplerDef &def) const {
+	if (!(def.flags & SamplerFlags::ARRAY_ON_VULKAN)) {
+		return false;
+	}
+	if (lang_.shaderLanguage == GLSL_VULKAN) {
+		return true;
+	}
+	return lang_.shaderLanguage == GLSL_3xx && (flags_ & ShaderWriterFlags::FS_AUTO_STEREO);
+}
+
+const char *ShaderWriter::ArrayIndex(bool asFloat) const {
+	if (lang_.shaderLanguage == GLSL_VULKAN) {
+		return asFloat ? "float(gl_ViewIndex)" : "gl_ViewIndex";
+	}
+	return asFloat ? "float(gl_ViewID_OVR)" : "int(gl_ViewID_OVR)";
+}
+
 void ShaderWriter::DeclareTexture2D(const SamplerDef &def) {
 	switch (lang_.shaderLanguage) {
 	case HLSL_D3D11:
@@ -400,7 +419,12 @@ void ShaderWriter::DeclareTexture2D(const SamplerDef &def) {
 		}
 		break;
 	default:
-		F("uniform sampler2D %s;\n", def.name);
+		if (IsArraySampler(def)) {
+			// GLSL ES 3.00 has no default precision for array samplers, unlike sampler2D.
+			F("uniform lowp sampler2DArray %s;\n", def.name);
+		} else {
+			F("uniform sampler2D %s;\n", def.name);
+		}
 		break;
 	}
 }
@@ -424,8 +448,8 @@ ShaderWriter &ShaderWriter::SampleTexture2D(const char *sampName, const char *uv
 		break;
 	default:
 		// Note: we ignore the sampler. make sure you bound samplers to the textures correctly.
-		if (samp && (samp->flags & SamplerFlags::ARRAY_ON_VULKAN) && lang_.shaderLanguage == GLSL_VULKAN) {
-			const char *index = (flags_ & ShaderWriterFlags::FS_AUTO_STEREO) ? "float(gl_ViewIndex)" : "0.0";
+		if (samp && IsArraySampler(*samp)) {
+			const char *index = (flags_ & ShaderWriterFlags::FS_AUTO_STEREO) ? ArrayIndex(true) : "0.0";
 			F("%s(%s, vec3(%s, %s))", lang_.texture, sampName, uv, index);
 		} else {
 			F("%s(%s, %s)", lang_.texture, sampName, uv);
@@ -444,8 +468,8 @@ ShaderWriter &ShaderWriter::SampleTexture2DOffset(const char *sampName, const ch
 		break;
 	default:
 		// Note: we ignore the sampler. make sure you bound samplers to the textures correctly.
-		if (samp && (samp->flags & SamplerFlags::ARRAY_ON_VULKAN) && lang_.shaderLanguage == GLSL_VULKAN) {
-			const char *index = (flags_ & ShaderWriterFlags::FS_AUTO_STEREO) ? "float(gl_ViewIndex)" : "0.0";
+		if (samp && IsArraySampler(*samp)) {
+			const char *index = (flags_ & ShaderWriterFlags::FS_AUTO_STEREO) ? ArrayIndex(true) : "0.0";
 			F("%sOffset(%s, vec3(%s, %s), ivec2(%d, %d))", lang_.texture, sampName, uv, index, offX, offY);
 		} else {
 			F("%sOffset(%s, %s, ivec2(%d, %d))", lang_.texture, sampName, uv, offX, offY);
@@ -464,8 +488,8 @@ ShaderWriter &ShaderWriter::LoadTexture2D(const char *sampName, const char *uv, 
 		break;
 	default:
 		// Note: we ignore the sampler. make sure you bound samplers to the textures correctly.
-		if (samp && (samp->flags & SamplerFlags::ARRAY_ON_VULKAN) && lang_.shaderLanguage == GLSL_VULKAN) {
-			const char *index = (flags_ & ShaderWriterFlags::FS_AUTO_STEREO) ? "gl_ViewIndex" : "0";
+		if (samp && IsArraySampler(*samp)) {
+			const char *index = (flags_ & ShaderWriterFlags::FS_AUTO_STEREO) ? ArrayIndex(false) : "0";
 			F("texelFetch(%s, vec3(%s, %s), %d)", sampName, uv, index, level);
 		} else {
 			F("texelFetch(%s, %s, %d)", sampName, uv, level);

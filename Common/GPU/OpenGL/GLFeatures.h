@@ -123,6 +123,10 @@ struct GLExtensions {
 	// APPLE
 	bool APPLE_clip_distance;
 
+	// OVR
+	bool OVR_multiview;  // GL_OVR_multiview or GL_OVR_multiview2, with its entry point resolved.
+	bool OVR_multiview2;  // The num_views layout qualifier is optional there.
+
 	// EGL
 	bool EGL_NV_system_time;
 	bool EGL_NV_coverage_sample;

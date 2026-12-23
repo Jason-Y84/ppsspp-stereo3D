@@ -58,9 +58,9 @@ class GLRFramebuffer {
 public:
 	GLRFramebuffer(const GLRFramebuffer &) = delete;
 	GLRFramebuffer &operator=(const GLRFramebuffer &) = delete;
-	GLRFramebuffer(const Draw::DeviceCaps &caps, int _width, int _height, bool z_stencil, const char *tag)
-		: color_texture(caps, _width, _height, 1, 1), z_stencil_texture(caps, _width, _height, 1, 1),
-		width(_width), height(_height), z_stencil_(z_stencil) {
+	GLRFramebuffer(const Draw::DeviceCaps &caps, int _width, int _height, int _numLayers, bool z_stencil, const char *tag)
+		: color_texture(caps, _width, _height, _numLayers, 1), z_stencil_texture(caps, _width, _height, _numLayers, 1),
+		width(_width), height(_height), numLayers(_numLayers), z_stencil_(z_stencil) {
 	}
 	~GLRFramebuffer();
 
@@ -76,6 +76,8 @@ public:
 
 	int width;
 	int height;
+	// 2 when the framebuffer is a multiview one (single-pass stereo), and its textures are arrays.
+	int numLayers;
 	GLuint colorDepth = 0;
 	bool z_stencil_;
 
@@ -317,13 +319,14 @@ public:
 		return step.create_shader.shader;
 	}
 
-	GLRFramebuffer *CreateFramebuffer(int width, int height, bool z_stencil, const char *tag) {
+	GLRFramebuffer *CreateFramebuffer(int width, int height, int numLayers, bool z_stencil, const char *tag) {
 		_dbg_assert_(width > 0 && height > 0 && tag != nullptr);
+		_dbg_assert_(numLayers == 1 || numLayers == 2);
 
 		std::lock_guard<std::mutex> lock(initStepsMutex_);
 		GLRInitStep &step = initSteps_.push_uninitialized();
 		step.stepType = GLRInitStepType::CREATE_FRAMEBUFFER;
-		step.create_framebuffer.framebuffer = new GLRFramebuffer(caps_, width, height, z_stencil, tag);
+		step.create_framebuffer.framebuffer = new GLRFramebuffer(caps_, width, height, numLayers, z_stencil, tag);
 		return step.create_framebuffer.framebuffer;
 	}
 
