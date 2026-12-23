@@ -33,6 +33,7 @@
 
 #include "GPU/GPUState.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
+#include "GPU/Common/ShaderHunt.h"
 #include "GPU/GLES/ShaderManagerGLES.h"
 #include "GPU/GLES/GPU_GLES.h"
 #include "GPU/GLES/FramebufferManagerGLES.h"
@@ -249,6 +250,11 @@ void GPU_GLES::BeginHostFrame(const DisplayLayoutConfig &config) {
 }
 
 void GPU_GLES::EndHostFrame() {
+	// The emulated frame's draws are queued, so this is the last point before they are submitted and
+	// presentation takes over. Same call as the Vulkan backend makes.
+	if (framebufferManager_ && ShaderHunt::WantsSceneDepth() && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+		framebufferManager_->SampleSceneDepth();
+	}
 	drawEngine_.EndFrame();
 }
 

@@ -53,15 +53,28 @@ static const VaryingDef varyings[] = {
 	{ "vec2", "v_texcoord", Draw::SEM_TEXCOORD0, 0, "highp" },
 };
 
-void GenerateDepthDownloadFs(ShaderWriter &writer) {
+void GenerateDepthDownloadFs(ShaderWriter &writer, bool layered) {
 	// 24 bits of depth need full precision, through the sampler too (GLES samplers default to lowp).
 	writer.HighPrecisionFloat();
 	if (ShaderLanguageIsOpenGL(writer.Lang().shaderLanguage) && writer.Lang().gles) {
 		writer.C("precision highp sampler2D;\n");
+		if (layered) {
+			writer.C("precision highp sampler2DArray;\n");
+		}
 	}
-	writer.DeclareSamplers(samplers);
+	if (layered) {
+		// A stereo framebuffer keeps its depth in an array texture, which a sampler2D cannot read.
+		// This pass reads the first layer, the same one BindFramebufferAsTexture is asked for.
+		writer.C("uniform highp sampler2DArray tex;\n");
+	} else {
+		writer.DeclareSamplers(samplers);
+	}
 	writer.BeginFSMain(depthUniforms, varyings);
-	writer.C("  float depth = ").SampleTexture2D("tex", "v_texcoord").C(".r;\n");
+	if (layered) {
+		writer.C("  float depth = texture(tex, vec3(v_texcoord, 0.0)).r;\n");
+	} else {
+		writer.C("  float depth = ").SampleTexture2D("tex", "v_texcoord").C(".r;\n");
+	}
 	// Depth is stored as z / 65536 (clears as z / 65535), so the PSP's z is the top 16 of 24 bits of
 	// depth * 2^24. Clamp just below 1.0 so a cleared 65535 doesn't wrap to 0.
 	writer.C("  float clamped = clamp(depth, 0.0, 16777215.0 / 16777216.0);\n");
@@ -191,17 +204,23 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
 	bool format16Bit = false;
 	bool copied = false;
 
+	// A layered (stereo) framebuffer's depth is an array texture, which needs its own shader variant.
+	const bool layeredDepth = fbo->Layers() > 1 && ShaderLanguageIsOpenGL(draw_->GetShaderLanguageDesc().shaderLanguage);
+
 	if (useColorPath) {
-		if (!depthReadbackPipeline_) {
+		Draw::Pipeline **pipelineSlot = layeredDepth ? &depthReadbackPipelineLayered_ : &depthReadbackPipeline_;
+		if (!*pipelineSlot) {
 			const ShaderLanguageDesc &shaderLanguageDesc = draw_->GetShaderLanguageDesc();
 			char depth_dl_fs[1024];
 			char depth_dl_vs[1024];
 			ShaderWriter fsWriter(depth_dl_fs, shaderLanguageDesc, ShaderStage::Fragment);
 			ShaderWriter vsWriter(depth_dl_vs, shaderLanguageDesc, ShaderStage::Vertex);
-			GenerateDepthDownloadFs(fsWriter);
+			GenerateDepthDownloadFs(fsWriter, layeredDepth);
 			GenerateDepthDownloadVs(vsWriter);
-			depthReadbackPipeline_ = CreateReadbackPipeline(draw_, "depth_dl", &depthUBDesc, depth_dl_fs, "depth_dl_fs", depth_dl_vs, "depth_dl_vs");
-			depthReadbackSampler_ = draw_->CreateSamplerState({});
+			*pipelineSlot = CreateReadbackPipeline(draw_, "depth_dl", &depthUBDesc, depth_dl_fs, "depth_dl_fs", depth_dl_vs, "depth_dl_vs");
+			if (!depthReadbackSampler_) {
+				depthReadbackSampler_ = draw_->CreateSamplerState({});
+			}
 		}
 
 		auto *blitFBO = GetTempFBO(TempFBO::Z_COPY, fbo->Width() * scaleX, fbo->Height() * scaleY);
@@ -216,7 +235,7 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
 		draw_->BindSamplerStates(TEX_SLOT_PSP_TEXTURE, 1, &depthReadbackSampler_);
 
 		// We must bind the program after starting the render pass.
-		draw_->BindPipeline(depthReadbackPipeline_);
+		draw_->BindPipeline(*pipelineSlot);
 
 		DepthUB ub{};
 

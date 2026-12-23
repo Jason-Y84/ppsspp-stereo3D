@@ -26,6 +26,7 @@
 #include "GPU/ge_constants.h"
 
 #include "GPU/Common/SplineCommon.h"
+#include "GPU/Common/ShaderHunt.h"
 #include "GPU/Common/VertexDecoderCommon.h"
 #include "GPU/Common/SoftwareTransformCommon.h"
 #include "GPU/GLES/DrawEngineGLES.h"
@@ -138,6 +139,7 @@ void DrawEngineGLES::ClearInputLayoutMap() {
 
 void DrawEngineGLES::BeginFrame() {
 	DrawEngineCommon::BeginFrame();
+	ShaderHunt::BeginFrame();
 	if (!invalidationCallbackInstalled_) {
 		draw_->SetInvalidationCallback(std::bind(&DrawEngineGLES::Invalidate, this, std::placeholders::_1));
 		invalidationCallbackInstalled_ = true;
@@ -360,6 +362,13 @@ void DrawEngineGLES::Flush() {
 			goto bail;
 		}
 
+		// Shader hunt: dropping every draw of the hunted shader names the pass behind a wrong eye
+		// offset from the picture alone. The IDs are asked for after ApplyFragmentShader because
+		// that is where both of them are settled.
+		if (ShaderHunt::Visible() && ShaderHunt::Skip(shaderManager_->LastVShaderID().ToUint64(), shaderManager_->LastFShaderID().ToUint64())) {
+			goto bail;
+		}
+
 		GLRInputLayout *inputLayout = SetupDecFmtForDraw(cpuClip.fmt);
 		GLRBuffer *cpuLitBuffer = nullptr;
 		uint32_t cpuLitOffset = 0;
@@ -462,6 +471,10 @@ void DrawEngineGLES::Flush() {
 		}
 
 		if (action == SW_DRAW_INDEXED) {
+			// Shader hunt, software transform path.
+			if (ShaderHunt::Visible() && ShaderHunt::Skip(shaderManager_->LastVShaderID().ToUint64(), shaderManager_->LastFShaderID().ToUint64())) {
+				goto bail;
+			}
 			vertexBufferOffset = (uint32_t)frameData.pushVertex->Push(result.drawBuffer, result.drawVertexCount * sizeof(TransformedVertex), 4, &vertexBuffer);
 			indexBufferOffset = (uint32_t)frameData.pushIndex->Push(inds, sizeof(uint16_t) * result.drawIndexCount, 2, &indexBuffer);
 			render_->DrawIndexed(

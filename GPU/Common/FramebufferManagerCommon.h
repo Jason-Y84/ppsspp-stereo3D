@@ -808,6 +808,8 @@ protected:
 	Draw::Pipeline *stencilReadbackPipeline_ = nullptr;
 	Draw::SamplerState *stencilReadbackSampler_ = nullptr;
 	Draw::Pipeline *depthReadbackPipeline_ = nullptr;
+	// The same pass reading a stereo framebuffer's depth, which is an array texture.
+	Draw::Pipeline *depthReadbackPipelineLayered_ = nullptr;
 	Draw::SamplerState *depthReadbackSampler_ = nullptr;
 
 	// Draw2D pipelines
