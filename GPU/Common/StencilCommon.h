@@ -6,4 +6,4 @@
 
 // Exposed for automated tests
 void GenerateStencilFs(char *buffer, const ShaderLanguageDesc &lang, const Draw::Bugs &bugs, bool useExport);
-void GenerateStencilVs(char *buffer, const ShaderLanguageDesc &lang);
+void GenerateStencilVs(char *buffer, const ShaderLanguageDesc &lang, bool multiview);

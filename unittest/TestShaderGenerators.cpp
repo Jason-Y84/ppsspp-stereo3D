@@ -267,7 +267,7 @@ bool TestStencilShaders() {
 			}
 		}
 
-		GenerateStencilVs(buffer, desc);
+		GenerateStencilVs(buffer, desc, false);
 		if (strlen(buffer) >= 8192) {
 			printf("Stencil vertex shader exceeded buffer:\n\n%s\n", LineNumberString(buffer).c_str());
 			failed = true;
