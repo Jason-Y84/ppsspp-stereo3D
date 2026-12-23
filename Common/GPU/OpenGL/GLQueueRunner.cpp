@@ -829,6 +829,10 @@ void GLQueueRunner::PresentFramebuffer(GLRFramebuffer *framebuffer, int width, i
 	}
 	CHECK_GL_ERROR_IF_DEBUG();
 	fbo_unbind();
+	// The window's back buffer is bound now, and the scissor and viewport flips have to follow it.
+	curFB_ = nullptr;
+	curFBWidth_ = targetWidth_;
+	curFBHeight_ = targetHeight_;
 }
 
 void GLQueueRunner::PerformBlit(const GLRStep &step) {
@@ -1172,7 +1176,7 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 		case GLRRenderCommand::VIEWPORT:
 		{
 			float y = c.viewport.vp.y;
-			if (!curFB_)
+			if (!curFB_ || curFB_->top_left_origin)
 				y = curFBHeight_ - y - c.viewport.vp.h;
 
 			// TODO: Support FP viewports through glViewportArrays
@@ -1203,7 +1207,7 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 		case GLRRenderCommand::SCISSOR:
 		{
 			int y = c.scissor.rc.y;
-			if (!curFB_)
+			if (!curFB_ || curFB_->top_left_origin)
 				y = curFBHeight_ - y - c.scissor.rc.h;
 			if (scissorRc.x != c.scissor.rc.x || scissorRc.y != y || scissorRc.w != c.scissor.rc.w || scissorRc.h != c.scissor.rc.h) {
 				glScissor(c.scissor.rc.x, y, c.scissor.rc.w, c.scissor.rc.h);

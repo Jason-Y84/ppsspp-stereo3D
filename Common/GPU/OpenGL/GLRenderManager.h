@@ -84,6 +84,10 @@ public:
 	GLuint color_layer_copy[2] = { 0, 0 };
 	GLuint colorDepth = 0;
 	bool z_stencil_;
+	// Set for the additional swapchains. Their UI is drawn the way it is on the backbuffer, in top-left
+	// coordinates, so the scissor and viewport have to be flipped for them too; the game's own
+	// framebuffers are drawn through Y-flipped projections and must not be.
+	bool top_left_origin = false;
 
 private:
 	std::string tag_;

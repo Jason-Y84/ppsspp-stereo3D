@@ -506,6 +506,9 @@ GLRSwapchain *GLRenderManager::CreateSwapchain(void *data1, void *data2, int wid
 	swapchain->tag = tag ? tag : "";
 	// Depth as well, like the backbuffer: the passes that draw to it clear depth too.
 	swapchain->framebuffer = CreateFramebuffer(surface->Width(), surface->Height(), 1, true, swapchain->tag.c_str());
+	// The UI for it is drawn with the backbuffer's top-left coordinates, so its scissor and viewport
+	// have to be flipped the way the backbuffer's are (see GLRFramebuffer::top_left_origin).
+	swapchain->framebuffer->top_left_origin = true;
 	{
 		std::lock_guard<std::mutex> lock(swapchainMutex_);
 		extraSwapchains_.push_back(swapchain);
@@ -543,6 +546,7 @@ bool GLRenderManager::ResizeSwapchain(GLRSwapchain *swapchain, int width, int he
 	// A new picture at the new size, through the same init steps as any other framebuffer. The old one
 	// stays alive until the frames the render thread may still be drawing it in are done.
 	GLRFramebuffer *framebuffer = CreateFramebuffer(swapchain->surface->Width(), swapchain->surface->Height(), 1, true, swapchain->tag.c_str());
+	framebuffer->top_left_origin = true;
 	GLRFramebuffer *old;
 	{
 		std::lock_guard<std::mutex> lock(swapchainMutex_);

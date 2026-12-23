@@ -170,7 +170,10 @@ For a non-pacing layer, skip the pass when `nextDrawable` would block.
   why the cap needs `gl_extensions.blitFramebuffer`. Creating and destroying a swapchain runs on the
   frame thread; a mutex covers creation, destruction, resize and the present, since the render thread
   is the only thing that touches the surface. Other GL platforms don't pass a surface factory, so
-  `multipleSwapchains` stays false there.
+  `multipleSwapchains` stays false there. Its framebuffer carries `top_left_origin`, so the queue
+  runner flips the scissor and viewport for it as it does for the backbuffer: the UI is drawn there
+  with the backbuffer's top-down coordinates, and without the flip every scissor the UI pushes (a
+  scroll view, the tight one around a button's icon) lands mirrored, so what it clips goes missing.
 
 ## Frontend: outputs and roles
 
