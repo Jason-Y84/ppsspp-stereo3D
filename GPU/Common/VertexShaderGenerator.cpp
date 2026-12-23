@@ -122,8 +122,10 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 
 	p.C("// %").W(id.Description()).endl();
 
-	if (useSimpleStereo && viewIndex && compat.shaderLanguage != GLSL_VULKAN && !gl_extensions.OVR_multiview2) {
-		// GL_OVR_multiview wants the view count declared; GL_OVR_multiview2 made it optional.
+	if (useSimpleStereo && viewIndex && compat.shaderLanguage != GLSL_VULKAN) {
+		// The view count has to be declared either way: OVR_multiview2 makes the qualifier optional,
+		// but the default is one view, and drawing a one-view program into a layered framebuffer is
+		// GL_INVALID_OPERATION (nothing is drawn at all).
 		p.C("layout(num_views = 2) in;\n");
 	}
 

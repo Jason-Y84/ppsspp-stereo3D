@@ -1007,6 +1007,9 @@ public:
 		width_ = framebuffer->width;
 		height_ = framebuffer->height;
 		hasDepthStencil_ = framebuffer->z_stencil_;
+		// PresentationCommon tells a stereo source from a mono one by this, so the two-layer
+		// multiview framebuffer has to report it.
+		layers_ = framebuffer->numLayers;
 	}
 	~OpenGLFramebuffer() {
 		render_->DeleteFramebuffer(framebuffer_);

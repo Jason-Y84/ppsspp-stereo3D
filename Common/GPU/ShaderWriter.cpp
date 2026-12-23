@@ -139,6 +139,11 @@ void ShaderWriter::Preamble(Slice<const char *> extensions) {
 		for (size_t i = 0; i < extensions.size(); i++) {
 			F("%s\n", extensions[i]);
 		}
+		if ((flags_ & ShaderWriterFlags::FS_AUTO_STEREO) && lang_.shaderLanguage == GLSL_3xx) {
+			// gl_ViewID_OVR, which indexes this fragment's layer of a stereo framebuffer. GLSL has no
+			// multiview without the extension enabled, even at 4.60 (NVIDIA errors on it).
+			C("#extension GL_OVR_multiview : enable\n");
+		}
 		// Print some system info - useful to gather information directly from screenshots.
 		if (strlen(lang_.driverInfo) != 0) {
 			F("// Driver: %s\n", lang_.driverInfo);
