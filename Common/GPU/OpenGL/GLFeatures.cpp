@@ -511,6 +511,8 @@ bool CheckGLExtensions() {
 				glCopyImageSubDataOES = (decltype(glCopyImageSubDataOES))eglGetProcAddress("glCopyImageSubDataEXT");
 			}
 		}
+		glCopyImageSubDataFunc = (PPSSPP_PFNGLCOPYIMAGESUBDATAPROC)glCopyImageSubDataOES;
+		INFO_LOG(Log::G3D, "Framebuffer layer copy %s", glCopyImageSubDataFunc ? "supported" : "unavailable");
 
 		if (gl_extensions.NV_framebuffer_blit) {
 			glBlitFramebufferNV = (PFNGLBLITFRAMEBUFFERNVPROC)eglGetProcAddress("glBlitFramebufferNV");
