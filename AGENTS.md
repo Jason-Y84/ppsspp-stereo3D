@@ -155,6 +155,24 @@ $msbuild = "$installPath\MSBuild\Current\Bin\MSBuild.exe"
   `/t:Rebuild`; when bisecting a behavioural change, confirm the binary actually changed before you
   believe the result.
 
+### Build artifact names (this fork)
+
+Name every build after the **upstream release the fork is based on**, not after the change or the
+branch. With upstream 2.0.1, the version in the name stays `2.0.1` for any number of builds; it only
+moves when the user asks for it to move with a new upstream release. The Android `versionCode` is a
+separate thing and goes up on every build, so a device always accepts the install.
+
+| Build | File name |
+|---|---|
+| Android, normal | `ppsspp-<version>.apk` |
+| Android, VR headsets (OpenXR) | `ppsspp-openxr-<version>.apk` |
+| Windows | `ppsspp-windows-<version>.zip`, with both exes and the `assets` they need inside |
+
+- Lower case with hyphens: no `stereo3d`, no `debug`, no branch name, no architecture.
+- `-PANDROID_VERSION_NAME` is free to say whatever it should in the app; the file name follows the table.
+- The Windows zip holds `PPSSPPWindows64.exe`, `PPSSPPWindows.exe` and `assets/`: neither exe is any use
+  without the fork's shaders in `assets`, so they ship together.
+
 ### Deploying a Windows build (this fork)
 
 Every deploy ships **both** architectures to **both** destinations. A 64-bit-only copy has been missed
@@ -204,7 +222,8 @@ $env:ANDROID_SDK_ROOT="D:\android-tools\sdk"
   task rather than an argument problem.
 - The APK lands in `android\build\outputs\apk\normal\debug\android-normal-debug.apk`: three ABIs
   (`armeabi-v7a`, `arm64-v8a`, `x86_64`), signed with `android/debug.keystore`. Copy it over
-  `releases/android/ppsspp-stereo3d-debug-universal.apk`.
+  `releases/android/ppsspp-<version>.apk`, or `ppsspp-openxr-<version>.apk` for the `:android:assembleVrDebug`
+  one (see Build artifact names above).
 - Only debug is usable from this machine: `RELEASE_STORE_FILE` is unset, so release builds come out
   unsigned and Gradle says so at configure time.
 - The NDK compiles all three ABIs, so run it in the background rather than waiting on a foreground
