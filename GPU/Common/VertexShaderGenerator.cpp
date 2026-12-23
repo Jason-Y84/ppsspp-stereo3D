@@ -115,7 +115,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			viewIndex = "gl_ViewIndex";
 		} else if (ShaderLanguageIsOpenGL(compat.shaderLanguage) && gl_extensions.OVR_multiview) {
 			extensions.push_back(gl_extensions.OVR_multiview2 ? "#extension GL_OVR_multiview2 : enable" : "#extension GL_OVR_multiview : enable");
-			viewIndex = "gl_ViewID_OVR";
+			viewIndex = "int(gl_ViewID_OVR)";
 		} else {
 			*errorString = "Multiview is only supported with Vulkan, or OpenGL with OVR_multiview";
 			return false;
