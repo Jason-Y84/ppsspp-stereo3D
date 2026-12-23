@@ -143,6 +143,11 @@ void ShaderWriter::Preamble(Slice<const char *> extensions) {
 			// gl_ViewID_OVR, which indexes this fragment's layer of a stereo framebuffer. GLSL has no
 			// multiview without the extension enabled, even at 4.60 (NVIDIA errors on it).
 			C("#extension GL_OVR_multiview : enable\n");
+			if (stage_ == ShaderStage::Vertex) {
+				// The view count is what makes this a multiview program. Left out, it is one view, and
+				// drawing that into a layered framebuffer is GL_INVALID_OPERATION (nothing is drawn).
+				C("layout(num_views = 2) in;\n");
+			}
 		}
 		// Print some system info - useful to gather information directly from screenshots.
 		if (strlen(lang_.driverInfo) != 0) {

@@ -105,6 +105,10 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 
 	// The eye a draw is for, as the language spells it: the layer of a multiview render target.
 	const char *viewIndex = nullptr;
+	// Whether the program has to be a multiview one. On OpenGL that is every shader drawn into the
+	// layered framebuffer, including the ones the hunt rules gate out of parallax: a one-view program
+	// cannot be drawn into one at all, so dropping the bit there would lose the draw entirely.
+	bool useMultiview = useSimpleStereo;
 	if (useSimpleStereo) {
 		if (compat.shaderLanguage == ShaderLanguage::GLSL_VULKAN) {
 			extensions.push_back("#extension GL_EXT_multiview : enable");
@@ -116,13 +120,17 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			*errorString = "Multiview is only supported with Vulkan, or OpenGL with OVR_multiview";
 			return false;
 		}
+	} else if (ShaderLanguageIsOpenGL(compat.shaderLanguage) && gl_extensions.OVR_multiview && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+		// No parallax for this draw (a HUD, or a gated one), but it still renders into both layers.
+		extensions.push_back(gl_extensions.OVR_multiview2 ? "#extension GL_OVR_multiview2 : enable" : "#extension GL_OVR_multiview : enable");
+		useMultiview = true;
 	}
 
 	ShaderWriter p(buffer, compat, ShaderStage::Vertex, extensions);
 
 	p.C("// %").W(id.Description()).endl();
 
-	if (useSimpleStereo && viewIndex && compat.shaderLanguage != GLSL_VULKAN) {
+	if (useMultiview && compat.shaderLanguage != GLSL_VULKAN) {
 		// The view count has to be declared either way: OVR_multiview2 makes the qualifier optional,
 		// but the default is one view, and drawing a one-view program into a layered framebuffer is
 		// GL_INVALID_OPERATION (nothing is drawn at all).

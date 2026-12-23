@@ -154,8 +154,11 @@ static void GenerateStencilClearFs(char *buffer, const ShaderLanguageDesc &lang)
 }
 
 // This can probably be shared with some other shaders, like reinterpret or the future depth upload.
-void GenerateStencilVs(char *buffer, const ShaderLanguageDesc &lang) {
-	ShaderWriter writer(buffer, lang, ShaderStage::Vertex);
+void GenerateStencilVs(char *buffer, const ShaderLanguageDesc &lang, bool multiview) {
+	// In stereo this writes into a layered framebuffer, so it has to be a multiview program: with one
+	// view the draw is GL_INVALID_OPERATION and no stencil is written at all.
+	ShaderWriter writer(buffer, lang, ShaderStage::Vertex, Slice<const char *>::empty(),
+		multiview ? ShaderWriterFlags::FS_AUTO_STEREO : ShaderWriterFlags::NONE);
 
 	writer.BeginVSMain(lang.vertexIndex ? Slice<InputDef>::empty() : inputs, Slice<UniformDef>::empty(), varyings);
 
@@ -182,7 +185,7 @@ void FramebufferManagerCommon::EnsureStencilWritePipeline(bool useExportShader) 
 	char *fsCode = new char[8192];
 	char *vsCode = new char[8192];
 	GenerateStencilFs(fsCode, shaderLanguageDesc, draw_->GetBugs(), useExportShader);
-	GenerateStencilVs(vsCode, shaderLanguageDesc);
+	GenerateStencilVs(vsCode, shaderLanguageDesc, gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO));
 
 	_assert_msg_(strlen(fsCode) < 8192, "StenFS length error: %d", (int)strlen(fsCode));
 	_assert_msg_(strlen(vsCode) < 8192, "StenVS length error: %d", (int)strlen(vsCode));

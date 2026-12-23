@@ -222,7 +222,7 @@ void Draw2D::Ensure2DResources() {
 			// Hm, we're compiling the vertex shader here, probably don't need this...
 			flags = ShaderWriterFlags::FS_AUTO_STEREO;
 		}
-		ShaderWriter writer(vsCode, shaderLanguageDesc, ShaderStage::Vertex);
+		ShaderWriter writer(vsCode, shaderLanguageDesc, ShaderStage::Vertex, Slice<const char *>::empty(), flags);
 		GenerateDraw2DVS(writer);
 		_assert_msg_(strlen(vsCode) < 8192, "Draw2D VS length error: %d", (int)strlen(vsCode));
 		draw2DVs_ = draw_->CreateShaderModule(ShaderStage::Vertex, shaderLanguageDesc.shaderLanguage, (const uint8_t *)vsCode, strlen(vsCode), "draw2d_vs");
