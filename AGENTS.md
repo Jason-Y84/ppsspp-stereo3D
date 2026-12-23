@@ -164,11 +164,13 @@ separate thing and goes up on every build, so a device always accepts the instal
 
 | Build | File name |
 |---|---|
-| Android, normal | `ppsspp-<version>.apk` |
+| Android, normal | `ppsspp-android-arm64-<version>.apk` |
 | Android, VR headsets (OpenXR) | `ppsspp-openxr-<version>.apk` |
 | Windows | `ppsspp-windows-<version>.zip`, with both exes and the `assets` they need inside |
 
-- Lower case with hyphens: no `stereo3d`, no `debug`, no branch name, no architecture.
+- Lower case with hyphens: no `stereo3d`, no `debug`, no branch name.
+- The normal APK is universal (three ABIs) and `arm64-v8a` is the one it is for; that is what the name
+  says. Add `-x86_64` and the like only if a build is ever cut down to a single ABI.
 - `-PANDROID_VERSION_NAME` is free to say whatever it should in the app; the file name follows the table.
 - The Windows zip holds `PPSSPPWindows64.exe`, `PPSSPPWindows.exe` and `assets/`: neither exe is any use
   without the fork's shaders in `assets`, so they ship together.
@@ -222,8 +224,8 @@ $env:ANDROID_SDK_ROOT="D:\android-tools\sdk"
   task rather than an argument problem.
 - The APK lands in `android\build\outputs\apk\normal\debug\android-normal-debug.apk`: three ABIs
   (`armeabi-v7a`, `arm64-v8a`, `x86_64`), signed with `android/debug.keystore`. Copy it over
-  `releases/android/ppsspp-<version>.apk`, or `ppsspp-openxr-<version>.apk` for the `:android:assembleVrDebug`
-  one (see Build artifact names above).
+  `releases/android/ppsspp-android-arm64-<version>.apk`, or `ppsspp-openxr-<version>.apk` for the
+  `:android:assembleVrDebug` one (see Build artifact names above).
 - Only debug is usable from this machine: `RELEASE_STORE_FILE` is unset, so release builds come out
   unsigned and Gradle says so at configure time.
 - The NDK compiles all three ABIs, so run it in the background rather than waiting on a foreground
