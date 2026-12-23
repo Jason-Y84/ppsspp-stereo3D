@@ -126,6 +126,7 @@ struct GLExtensions {
 	// OVR
 	bool OVR_multiview;  // GL_OVR_multiview or GL_OVR_multiview2, with its entry point resolved.
 	bool OVR_multiview2;  // The num_views layout qualifier is optional there.
+	int maxViews;  // GL_MAX_VIEWS_OVR. Queried here, on the GL thread: the device caps reader runs off it.
 
 	// EGL
 	bool EGL_NV_system_time;

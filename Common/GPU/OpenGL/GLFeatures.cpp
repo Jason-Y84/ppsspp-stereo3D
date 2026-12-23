@@ -457,7 +457,10 @@ bool CheckGLExtensions() {
 	gl_extensions.OVR_multiview = glFramebufferTextureMultiviewOVRFunc != nullptr;
 	gl_extensions.OVR_multiview2 = gl_extensions.OVR_multiview2 && gl_extensions.OVR_multiview;
 	if (gl_extensions.OVR_multiview) {
-		INFO_LOG(Log::G3D, "Multiview supported%s", gl_extensions.OVR_multiview2 ? " (OVR_multiview2)" : "");
+		GLint maxViews = 0;
+		glGetIntegerv(GL_MAX_VIEWS_OVR, &maxViews);
+		gl_extensions.maxViews = maxViews;
+		INFO_LOG(Log::G3D, "Multiview supported%s (%d views)", gl_extensions.OVR_multiview2 ? " (OVR_multiview2)" : "", maxViews);
 	}
 
 	if (gl_extensions.IsGLES) {

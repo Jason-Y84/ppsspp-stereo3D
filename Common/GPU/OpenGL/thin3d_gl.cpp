@@ -780,13 +780,10 @@ OpenGLContext::OpenGLContext(bool canChangeSwapInterval) : renderManager_(frameT
 
 	// Single-pass stereo renders both eyes into the layers of one array texture, and the shaders pick
 	// their layer with gl_ViewID_OVR. The layout qualifier that needs is GLSL ES 3.00 / GLSL 3.30,
-	// which is what GLSL_3xx means here.
-	caps_.multiViewSupported = gl_extensions.OVR_multiview && shaderLanguageDesc_.shaderLanguage == GLSL_3xx;
-	if (caps_.multiViewSupported) {
-		GLint maxViews = 0;
-		glGetIntegerv(GL_MAX_VIEWS_OVR, &maxViews);
-		caps_.multiViewSupported = maxViews >= 2;
-	}
+	// which is what GLSL_3xx means here. The view count comes from the extension scan, which runs on
+	// the GL thread: querying it here (this constructor runs off it) always answered zero, and the
+	// settings page reads this flag to decide whether to show the stereo section at all.
+	caps_.multiViewSupported = gl_extensions.OVR_multiview && gl_extensions.maxViews >= 2 && shaderLanguageDesc_.shaderLanguage == GLSL_3xx;
 
 	// NOTE: We only support framebuffer fetch on ES3 due to past issues..
 	// Adreno 5xx (seen on a 506, driver V@145) can fetch black instead of what an earlier draw in the same pass
