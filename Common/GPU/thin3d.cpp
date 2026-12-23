@@ -291,7 +291,7 @@ static ShaderModule *GenerateFShader(DrawContext *draw, FragmentShaderPreset pre
 		// because the preset shaders declare no uniforms.
 		fsWriter.C(R"(
 	float monoGray = dot(col.rgb, vec3(0.35, 0.5, 0.15));
-	col.rgb = (vec3(monoGray) * 0.5 + col.rgb * 0.5) * vec3(1.0, 0.5, 1.0);
+	col.rgb = (vec3(monoGray, monoGray, monoGray) * 0.5 + col.rgb * 0.5) * vec3(1.0, 0.5, 1.0);
 )");
 	}
 	fsWriter.C("col.rgb *= oColor0.a;\n");  // premultiply alpha
