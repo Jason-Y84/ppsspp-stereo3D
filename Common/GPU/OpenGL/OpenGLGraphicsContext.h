@@ -42,6 +42,10 @@ protected:
 	// Whether the subclass can set the swap interval (SetSwapIntervalFunction), which PresentMode::IMMEDIATE needs.
 	virtual bool CanChangeSwapInterval() const { return false; }
 
+	// The platforms that can present GL to a second window (Android's external display) return a
+	// factory for those windows. Without one, DeviceCaps::multipleSwapchains stays false.
+	virtual std::function<GLSwapchainSurface *()> CreateSwapchainSurface() { return {}; }
+
 	// Protected rather than private so a subclass that owns the real context (see
 	// android/jni/AndroidEGLGraphicsContext.h) can hook up a swap function.
 	Draw::DrawContext *draw_ = nullptr;

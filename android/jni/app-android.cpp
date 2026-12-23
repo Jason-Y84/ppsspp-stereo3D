@@ -612,6 +612,13 @@ extern "C" void Java_org_ppsspp_ppsspp_NativeApp_audioConfig
 	optimalSampleRate = optimalSR;
 }
 
+// Whether the running backend can draw to a second surface, so the Java side knows to make one.
+// Both can now: Vulkan with its additional swapchains, and OpenGL with a second EGL window surface
+// (which needs ES3 for the copy onto it, and every device we support has that).
+static bool BackendHasMultipleSwapchains() {
+	return GetGPUBackend() == GPUBackend::VULKAN || GetGPUBackend() == GPUBackend::OPENGL;
+}
+
 // Easy way for the Java side to ask the C++ side for configuration options, such as
 // the rotation lock which must be controlled from Java on Android.
 static std::string QueryConfig(std::string_view query) {
@@ -632,11 +639,11 @@ static std::string QueryConfig(std::string_view query) {
 	} else if (query == "externalDisplayOutput") {
 		// Whether the game goes to a second display, see ExternalDisplayPresentation.java. The running backend: the
 		// setting is already the new one while the restart prompt for a change is up.
-		return GetGPUBackend() == GPUBackend::VULKAN && g_Config.iExternalDisplay == (int)ExternalDisplayMode::SHOW_GAME ? "1" : "0";
+		return BackendHasMultipleSwapchains() && g_Config.iExternalDisplay == (int)ExternalDisplayMode::SHOW_GAME ? "1" : "0";
 	} else if (query == "externalDisplaySupported") {
 		// Whether the backend can draw to a second surface at all, whatever the setting says. The picker says so
 		// instead of silently doing nothing on other backends.
-		return GetGPUBackend() == GPUBackend::VULKAN ? "1" : "0";
+		return BackendHasMultipleSwapchains() ? "1" : "0";
 	} else {
 		return "";
 	}

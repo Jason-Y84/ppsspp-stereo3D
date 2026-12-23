@@ -392,6 +392,11 @@ public:
 		currentReadHandle_ = 0;
 	}
 
+	// Copies a framebuffer's picture to the back buffer of whichever window surface is current. Used
+	// for the additional swapchains at present time; runs on the render thread like everything here.
+	// The sizes can differ, and then the picture is scaled.
+	void PresentFramebuffer(GLRFramebuffer *framebuffer, int width, int height);
+
 	std::string GetGLString(int name) const;
 
 private:

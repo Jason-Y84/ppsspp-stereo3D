@@ -320,7 +320,7 @@ class OpenGLTexture;
 
 class OpenGLContext : public DrawContext {
 public:
-	OpenGLContext(bool canChangeSwapInterval);
+	OpenGLContext(bool canChangeSwapInterval, std::function<GLSwapchainSurface *()> swapchainSurfaceFactory);
 	~OpenGLContext();
 
 	BackendState GetCurrentBackendState() const override {
@@ -371,6 +371,10 @@ public:
 	PresentMode GetCurrentPresentMode() const override {
 		return requestedPresentMode_;
 	}
+
+	Swapchain *CreateSwapchain(const SwapchainDesc &desc, std::string *error) override;
+	void DestroySwapchain(Swapchain *swapchain) override;
+	void ResizeSwapchain(Swapchain *swapchain, int width, int height) override;
 
 	int GetFrameCount() override {
 		return frameCount_;
@@ -543,7 +547,7 @@ private:
 	PresentMode requestedPresentMode_{};
 };
 
-OpenGLContext::OpenGLContext(bool canChangeSwapInterval) : renderManager_(frameTimeHistory_) {
+OpenGLContext::OpenGLContext(bool canChangeSwapInterval, std::function<GLSwapchainSurface *()> swapchainSurfaceFactory) : renderManager_(frameTimeHistory_) {
 	if (gl_extensions.IsGLES) {
 		if (gl_extensions.OES_packed_depth_stencil || gl_extensions.OES_depth24) {
 			caps_.preferredDepthBufferFormat = DataFormat::D24_S8;
@@ -811,6 +815,13 @@ OpenGLContext::OpenGLContext(bool canChangeSwapInterval) : renderManager_(frameT
 		caps_.presentMaxInterval = 1;
 	}
 
+	// Additional swapchains need the window surfaces, which only some platforms can make, and a blit
+	// to get the picture from the framebuffer they're drawn into onto the window.
+	if (swapchainSurfaceFactory) {
+		renderManager_.SetSwapchainSurfaceFactory(swapchainSurfaceFactory);
+		caps_.multipleSwapchains = gl_extensions.blitFramebuffer;
+	}
+
 	renderManager_.SetDeviceCaps(caps_);
 }
 
@@ -1015,6 +1026,36 @@ public:
 	GLRenderManager *render_;
 	GLRFramebuffer *framebuffer_ = nullptr;
 };
+
+// An additional swapchain (an external display, like AR glasses). Everything for it is drawn into one
+// of the render manager's framebuffers like any other render target; the manager copies that to the
+// window when the frame is presented (see GLRenderManager::PresentExtraSwapchains).
+class OpenGLSwapchain : public Swapchain {
+public:
+	OpenGLSwapchain(GLRSwapchain *swapchain) : swapchain_(swapchain) {
+		hasDepthStencil_ = true;
+		UpdateSize();
+	}
+	// The surface decides the size, so it can differ from what was asked for.
+	void UpdateSize() {
+		width_ = swapchain_->framebuffer ? swapchain_->framebuffer->width : 0;
+		height_ = swapchain_->framebuffer ? swapchain_->framebuffer->height : 0;
+	}
+	const char *Tag() const override { return swapchain_->tag.c_str(); }
+
+	GLRSwapchain *swapchain_;
+};
+
+// The rendering framebuffer behind a Framebuffer or a Swapchain. nullptr is the backbuffer.
+static GLRFramebuffer *GLFramebufferFor(Framebuffer *fbo) {
+	if (!fbo) {
+		return nullptr;
+	}
+	if (fbo->IsSwapchain()) {
+		return ((OpenGLSwapchain *)fbo)->swapchain_->framebuffer;
+	}
+	return ((OpenGLFramebuffer *)fbo)->framebuffer_;
+}
 
 void OpenGLTexture::SetImageData(int x, int y, int z, int width, int height, int depth, int level, int stride, const uint8_t *data, TextureCallback initDataCallback) {
 	if ((width != width_ || height != height_ || depth != depth_) && level == 0) {
@@ -1568,8 +1609,8 @@ void OpenGLContext::Clear(Aspect aspects, uint32_t colorval, float depthVal, int
 	renderManager_.Clear(colorval, depthVal, stencilVal, glMask, 0xF, 0, 0, targetWidth_, targetHeight_);
 }
 
-DrawContext *T3DCreateGLContext(bool canChangeSwapInterval) {
-	return new OpenGLContext(canChangeSwapInterval);
+DrawContext *T3DCreateGLContext(bool canChangeSwapInterval, std::function<GLSwapchainSurface *()> swapchainSurfaceFactory) {
+	return new OpenGLContext(canChangeSwapInterval, swapchainSurfaceFactory);
 }
 
 OpenGLInputLayout::~OpenGLInputLayout() {
@@ -1633,15 +1674,41 @@ Framebuffer *OpenGLContext::CreateFramebuffer(const FramebufferDesc &desc) {
 	return fbo;
 }
 
+Swapchain *OpenGLContext::CreateSwapchain(const SwapchainDesc &desc, std::string *error) {
+	GLRSwapchain *swapchain = renderManager_.CreateSwapchain(desc.data1, desc.data2, desc.width, desc.height, desc.tag, error);
+	return swapchain ? new OpenGLSwapchain(swapchain) : nullptr;
+}
+
+void OpenGLContext::DestroySwapchain(Swapchain *swapchain) {
+	_dbg_assert_(swapchain && swapchain != primarySwapchain_);
+	OpenGLSwapchain *glSwapchain = (OpenGLSwapchain *)swapchain;
+	renderManager_.DestroySwapchain(glSwapchain->swapchain_);
+	glSwapchain->swapchain_ = nullptr;
+	// Nothing else may hold it, it no longer has a swapchain to be.
+	glSwapchain->ReleaseAssertLast();
+}
+
+void OpenGLContext::ResizeSwapchain(Swapchain *swapchain, int width, int height) {
+	if (swapchain == primarySwapchain_) {
+		// SetTargetSize keeps the backbuffer's.
+		return;
+	}
+	OpenGLSwapchain *glSwapchain = (OpenGLSwapchain *)swapchain;
+	std::string error;
+	if (!renderManager_.ResizeSwapchain(glSwapchain->swapchain_, width, height, &error)) {
+		ERROR_LOG(Log::G3D, "Failed to resize an additional swapchain: %s", error.c_str());
+	}
+	glSwapchain->UpdateSize();
+}
+
 void OpenGLContext::BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) {
 	fbo = PrimaryToNull(fbo);
-	OpenGLFramebuffer *fb = (OpenGLFramebuffer *)fbo;
 	GLRRenderPassAction color = (GLRRenderPassAction)rp.color;
 	GLRRenderPassAction depth = (GLRRenderPassAction)rp.depth;
 	GLRRenderPassAction stencil = (GLRRenderPassAction)rp.stencil;
 
-	renderManager_.BindFramebufferAsRenderTarget(fb ? fb->framebuffer_ : nullptr, color, depth, stencil, rp.clearColor, rp.clearDepth, rp.clearStencil, tag);
-	curRenderTarget_ = fb;
+	renderManager_.BindFramebufferAsRenderTarget(GLFramebufferFor(fbo), color, depth, stencil, rp.clearColor, rp.clearDepth, rp.clearStencil, tag);
+	curRenderTarget_ = fbo;
 }
 
 void OpenGLContext::CopyFramebufferImage(Framebuffer *fbsrc, int srcLevel, int srcX, int srcY, int srcZ, Framebuffer *fbdst, int dstLevel, int dstX, int dstY, int dstZ, int width, int height, int depth, Aspect aspects, const char *tag) {
@@ -1715,6 +1782,11 @@ void OpenGLContext::BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspe
 
 void OpenGLContext::GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) {
 	fbo = PrimaryToNull(fbo);
+	if (fbo && fbo->IsSwapchain()) {
+		*w = fbo->Width();
+		*h = fbo->Height();
+		return;
+	}
 	OpenGLFramebuffer *fb = (OpenGLFramebuffer *)fbo;
 	if (fb) {
 		*w = fb->Width();

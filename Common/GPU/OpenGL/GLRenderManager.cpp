@@ -1,5 +1,6 @@
 #include "ppsspp_config.h"
 #include "GLRenderManager.h"
+#include <algorithm>
 #include "Common/GPU/OpenGL/GLFeatures.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/Thread/ThreadUtil.h"
@@ -455,6 +456,105 @@ void GLRenderManager::Present() {
 	insideFrame_ = false;
 }
 
+void GLRenderManager::PresentExtraSwapchains() {
+	std::lock_guard<std::mutex> lock(swapchainMutex_);
+	for (GLRSwapchain *swapchain : extraSwapchains_) {
+		// The framebuffer is made by an init step, which the first frame after the creation may not
+		// have run yet.
+		if (!swapchain->framebuffer || swapchain->framebuffer->handle == 0) {
+			continue;
+		}
+		if (!swapchain->surface->MakeCurrent()) {
+			continue;
+		}
+		// Everything for this output was drawn into its framebuffer while the primary window was
+		// current, so this is where it reaches the window.
+		queueRunner_.PresentFramebuffer(swapchain->framebuffer, swapchain->surface->Width(), swapchain->surface->Height());
+		swapchain->surface->Swap();
+		swapchain->surface->ReleaseCurrent();
+	}
+}
+
+GLRSwapchain *GLRenderManager::CreateSwapchain(void *data1, void *data2, int width, int height, const char *tag, std::string *error) {
+	std::function<GLSwapchainSurface *()> factory;
+	{
+		std::lock_guard<std::mutex> lock(swapchainMutex_);
+		factory = swapchainSurfaceFactory_;
+	}
+	if (!factory) {
+		*error = "The backend can't present to other windows";
+		return nullptr;
+	}
+	GLSwapchainSurface *surface = factory();
+	if (!surface) {
+		*error = "Failed to create a window surface";
+		return nullptr;
+	}
+	if (!surface->Init(data1, data2, width, height, error)) {
+		delete surface;
+		return nullptr;
+	}
+	if (surface->Width() <= 0 || surface->Height() <= 0) {
+		// A display that hasn't been measured yet. ScreenManager::ResizeOutput gives it a size later,
+		// but a framebuffer of nothing to draw on can't be made.
+		*error = StringFromFormat("The window has no size (%dx%d)", surface->Width(), surface->Height());
+		delete surface;
+		return nullptr;
+	}
+	GLRSwapchain *swapchain = new GLRSwapchain();
+	swapchain->surface = surface;
+	swapchain->tag = tag ? tag : "";
+	// Depth as well, like the backbuffer: the passes that draw to it clear depth too.
+	swapchain->framebuffer = CreateFramebuffer(surface->Width(), surface->Height(), 1, true, swapchain->tag.c_str());
+	{
+		std::lock_guard<std::mutex> lock(swapchainMutex_);
+		extraSwapchains_.push_back(swapchain);
+	}
+	INFO_LOG(Log::G3D, "Created an additional swapchain: %dx%d", surface->Width(), surface->Height());
+	return swapchain;
+}
+
+void GLRenderManager::DestroySwapchain(GLRSwapchain *swapchain) {
+	{
+		std::lock_guard<std::mutex> lock(swapchainMutex_);
+		auto iter = std::find(extraSwapchains_.begin(), extraSwapchains_.end(), swapchain);
+		if (iter != extraSwapchains_.end()) {
+			extraSwapchains_.erase(iter);
+		}
+	}
+	// Nothing presents it from here on: PresentExtraSwapchains held the lock while it was in use, so
+	// the surface can go right away. The framebuffer's GL objects may still be queued for the render
+	// thread, so it goes on the deleter like every other framebuffer.
+	delete swapchain->surface;
+	if (swapchain->framebuffer) {
+		DeleteFramebuffer(swapchain->framebuffer);
+	}
+	delete swapchain;
+}
+
+bool GLRenderManager::ResizeSwapchain(GLRSwapchain *swapchain, int width, int height, std::string *error) {
+	{
+		// The surface is replaced, so no frame may be presenting it while that happens.
+		std::lock_guard<std::mutex> lock(swapchainMutex_);
+		if (!swapchain->surface->Resize(width, height, error)) {
+			return false;
+		}
+	}
+	// A new picture at the new size, through the same init steps as any other framebuffer. The old one
+	// stays alive until the frames the render thread may still be drawing it in are done.
+	GLRFramebuffer *framebuffer = CreateFramebuffer(swapchain->surface->Width(), swapchain->surface->Height(), 1, true, swapchain->tag.c_str());
+	GLRFramebuffer *old;
+	{
+		std::lock_guard<std::mutex> lock(swapchainMutex_);
+		old = swapchain->framebuffer;
+		swapchain->framebuffer = framebuffer;
+	}
+	if (old) {
+		DeleteFramebuffer(old);
+	}
+	return true;
+}
+
 // Render thread. Returns true if the caller should handle a swap.
 bool GLRenderManager::Run(GLRRenderThreadTask &task) {
 	_dbg_assert_(task.frame >= 0);
@@ -476,6 +576,7 @@ bool GLRenderManager::Run(GLRRenderThreadTask &task) {
 				VLOG("  PULL: SwapFunction()");
 				swapFunction_();
 			}
+			PresentExtraSwapchains();
 			swapRequest = true;
 		} else {
 			frameData.skipSwap = false;

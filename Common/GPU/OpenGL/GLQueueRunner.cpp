@@ -809,6 +809,28 @@ void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &f
 	CHECK_GL_ERROR_IF_DEBUG();
 }
 
+void GLQueueRunner::PresentFramebuffer(GLRFramebuffer *framebuffer, int width, int height) {
+	CHECK_GL_ERROR_IF_DEBUG();
+	if (!gl_extensions.blitFramebuffer) {
+		ERROR_LOG(Log::G3D, "PresentFramebuffer: tried to blit without the capability");
+		return;
+	}
+	fbo_bind_fb_target(false, g_defaultFBO);
+	fbo_bind_fb_target(true, framebuffer->handle);
+	// Blits are scissored, and between render passes the scissor test is still on (with the last
+	// pass's rectangle), which would cut the picture down to that.
+	if (scissorTestOn_) {
+		glDisable(GL_SCISSOR_TEST);
+	}
+	glBlitFramebuffer(0, 0, framebuffer->width, framebuffer->height, 0, 0, width, height,
+		GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	if (scissorTestOn_) {
+		glEnable(GL_SCISSOR_TEST);
+	}
+	CHECK_GL_ERROR_IF_DEBUG();
+	fbo_unbind();
+}
+
 void GLQueueRunner::PerformBlit(const GLRStep &step) {
 	CHECK_GL_ERROR_IF_DEBUG();
 	// Blits are scissored, and between render passes the scissor test is still on (with the last pass's rectangle).

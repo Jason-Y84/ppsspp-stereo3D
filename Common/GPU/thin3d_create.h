@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 #include "Common/GPU/thin3d.h"
@@ -23,10 +24,13 @@ struct IDXGISwapChain;
 
 class VulkanContext;
 class MetalRenderManager;
+class GLSwapchainSurface;
 
 namespace Draw {
 
-DrawContext *T3DCreateGLContext(bool canChangeSwapInterval);
+// The factory is for the platforms that can present GL to a second window (Android's external
+// display). Without one, CreateSwapchain fails and DeviceCaps::multipleSwapchains stays false.
+DrawContext *T3DCreateGLContext(bool canChangeSwapInterval, std::function<GLSwapchainSurface *()> swapchainSurfaceFactory = {});
 
 #ifdef _WIN32
 DrawContext *T3DCreateD3D11Context(Microsoft::WRL::ComPtr<ID3D11Device> device, Microsoft::WRL::ComPtr<ID3D11DeviceContext> context, Microsoft::WRL::ComPtr<ID3D11Device1> device1, Microsoft::WRL::ComPtr<ID3D11DeviceContext1> context1, Microsoft::WRL::ComPtr<IDXGISwapChain> swapChain, D3D_FEATURE_LEVEL featureLevel, HWND hWnd, const std::vector<std::string> &adapterNames, int maxInflightFrames);

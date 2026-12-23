@@ -1029,7 +1029,7 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 	}
 
 	// Shows the game on a presentation display (like a TV on HDMI), if there's one, the backend can draw
-	// to a second surface (Vulkan) and the setting says so. Otherwise Android mirrors the phone there.
+	// to a second surface (Vulkan or OpenGL) and the setting says so. Otherwise Android mirrors the phone there.
 	private void updateExternalDisplay() {
 		Display display = null;
 		DisplayManager displayManager = (DisplayManager)getSystemService(Context.DISPLAY_SERVICE);
@@ -1069,7 +1069,7 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			}
 		} else if (externalDisplayWatched) {
 			// The picker can list screens and still do nothing, which looks like the glasses mirroring for no reason.
-			Log.i(TAG, "Not showing the game on a second display: needs the Vulkan backend and Graphics > External display set to Show the game");
+			Log.i(TAG, "Not showing the game on a second display: needs the Vulkan or OpenGL backend and Graphics > External display set to Show the game");
 		}
 		describeDisplays(displayManager.getDisplays(), presentationDisplays, ownDisplayId, display);
 		if (externalDisplayPresentation != null && (display == null || !externalDisplayPresentation.isShowing() || externalDisplayPresentation.getDisplay().getDisplayId() != display.getDisplayId())) {
@@ -1239,7 +1239,7 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		// The picker below is the only way to a second screen on devices that hide the setting, so say up front
 		// why it can't work at all when it can't.
 		if (!"1".equals(NativeApp.queryConfig("externalDisplaySupported"))) {
-			Toast.makeText(this, "The game can only go to a second screen with the Vulkan backend.", Toast.LENGTH_LONG).show();
+			Toast.makeText(this, "The game can only go to a second screen with the Vulkan or OpenGL backend.", Toast.LENGTH_LONG).show();
 			return;
 		}
 		DisplayManager displayManager = (DisplayManager)getSystemService(Context.DISPLAY_SERVICE);

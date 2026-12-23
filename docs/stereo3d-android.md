@@ -238,7 +238,7 @@ vec4 outPos = mul(u_proj, viewPos);
 眼镜插上后系统通常只是把手机画面镜像过去，app 里看到的仍旧是一块屏，SBS 会被整体缩进眼镜面板。
 要真正铺满，必须让游戏画面输出到眼镜那块**独立显示输出**上（Azahar 的 "把眼镜设置为上屏" 是同一件事）：
 
-- Graphics → **External display** 选 "Show the game"（默认值，需要 Vulkan；`app-android.cpp:635`）。
+- Graphics → **External display** 选 "Show the game"（默认值，需要 Vulkan 或 OpenGL；`app-android.cpp:635`）。
   安卓侧由 `ExternalDisplayPresentation` 建 `Presentation`，经 `NativeApp.addOutput()` 变成
   `OutputRole::Game` 的 swapchain，`EmuScreen::UpdateGameOutput()` 把游戏渲染到它自己的分辨率上。
 - **Choose the display**（`SystemNotification::PICK_EXTERNAL_DISPLAY`）弹出副屏列表，忽略

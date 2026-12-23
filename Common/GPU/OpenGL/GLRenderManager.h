@@ -89,6 +89,33 @@ private:
 	std::string tag_;
 };
 
+// The window surface of an additional swapchain (an external display, like AR glasses on Android).
+// Presenting needs the windowing system, which only the platform knows, so it makes these. The manager
+// owns the framebuffer the drawing goes into, and copies it to the surface when the frame is presented.
+class GLSwapchainSurface {
+public:
+	virtual ~GLSwapchainSurface() {}
+	// data1/data2 are as in Draw::SwapchainDesc. Returns false if the window can't be presented to.
+	virtual bool Init(void *data1, void *data2, int width, int height, std::string *error) = 0;
+	// Makes the surface match a new size. The surface itself may have to be replaced.
+	virtual bool Resize(int width, int height, std::string *error) = 0;
+	// The size the surface ended up with, which can differ from the requested one.
+	virtual int Width() const = 0;
+	virtual int Height() const = 0;
+	// Render thread, around the copy: makes this surface current for drawing, and puts the primary back.
+	virtual bool MakeCurrent() = 0;
+	virtual void ReleaseCurrent() = 0;
+	virtual void Swap() = 0;
+};
+
+// One additional swapchain. The surface comes from the platform; the framebuffer is the manager's and
+// holds what was drawn for it until the frame is presented.
+struct GLRSwapchain {
+	GLSwapchainSurface *surface = nullptr;
+	GLRFramebuffer *framebuffer = nullptr;
+	std::string tag;
+};
+
 // We need to create some custom heap-allocated types so we can forward things that need to be created on the GL thread, before
 // they've actually been created.
 
@@ -883,6 +910,19 @@ public:
 		queueRunner_.ForgetBoundFramebuffers();
 	}
 
+	// Additional swapchains, presented along with the backbuffer. The platform supplies the window
+	// surfaces; without a factory, CreateSwapchain fails and the backend can't use them.
+	void SetSwapchainSurfaceFactory(std::function<GLSwapchainSurface *()> factory) {
+		std::lock_guard<std::mutex> lock(swapchainMutex_);
+		swapchainSurfaceFactory_ = std::move(factory);
+	}
+
+	// Call between frames, on the thread that runs them. The framebuffer is created by an init step, so
+	// a swapchain only starts getting presented once the render thread has made it.
+	GLRSwapchain *CreateSwapchain(void *data1, void *data2, int width, int height, const char *tag, std::string *error);
+	void DestroySwapchain(GLRSwapchain *swapchain);
+	bool ResizeSwapchain(GLRSwapchain *swapchain, int width, int height, std::string *error);
+
 	void UnregisterPushBuffer(GLPushBuffer *buffer) {
 		std::lock_guard<std::mutex> lock(pushBuffersMutex_);
 		int foundCount = 0;
@@ -971,6 +1011,13 @@ private:
 	bool syncDone_ = false;
 
 	GLDeleter deleter_;
+
+	// Extra swapchains are created and destroyed on the frame thread, and presented on the render
+	// thread, so PresentExtraSwapchains holds the lock for as long as it's using one.
+	std::mutex swapchainMutex_;
+	std::vector<GLRSwapchain *> extraSwapchains_;
+	std::function<GLSwapchainSurface *()> swapchainSurfaceFactory_;
+	void PresentExtraSwapchains();
 
 	int curFrame_ = 0;
 

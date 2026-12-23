@@ -46,6 +46,9 @@ public:
 
 protected:
 	bool CanChangeSwapInterval() const override;
+	// An external display (AR glasses on USB-C, a TV on HDMI) is a second EGL window surface on the
+	// same context.
+	std::function<GLSwapchainSurface *()> CreateSwapchainSurface() override;
 
 private:
 	// Picks a config, from the most to the least desirable. Fills in config_.

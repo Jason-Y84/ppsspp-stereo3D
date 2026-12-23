@@ -71,6 +71,96 @@ const ConfigAttempt kConfigAttempts[] = {
 
 }  // namespace
 
+// A window surface for an additional swapchain: an external display, like AR glasses. One EGL context
+// can be current on one surface at a time, so presenting makes this surface current for the copy of
+// the picture, swaps it, and puts the primary back.
+class EGLSwapchainSurface : public GLSwapchainSurface {
+public:
+	EGLSwapchainSurface(EGLDisplay display, EGLConfig config, EGLContext context, EGLSurface primary)
+		: display_(display), config_(config), context_(context), primary_(primary) {}
+
+	~EGLSwapchainSurface() override {
+		if (display_ != EGL_NO_DISPLAY && surface_ != EGL_NO_SURFACE) {
+			eglDestroySurface(display_, surface_);
+		}
+	}
+
+	bool Init(void *data1, void *data2, int width, int height, std::string *error) override {
+		wnd_ = (ANativeWindow *)data1;
+		if (!wnd_) {
+			*error = "No window for the external display";
+			return false;
+		}
+		return MakeSurface(width, height, error);
+	}
+
+	bool Resize(int width, int height, std::string *error) override {
+		// eglCreateWindowSurface takes the window's size, so a resize replaces the surface.
+		if (surface_ != EGL_NO_SURFACE) {
+			eglDestroySurface(display_, surface_);
+			surface_ = EGL_NO_SURFACE;
+		}
+		return MakeSurface(width, height, error);
+	}
+
+	int Width() const override { return width_; }
+	int Height() const override { return height_; }
+
+	bool MakeCurrent() override {
+		if (surface_ == EGL_NO_SURFACE) {
+			return false;
+		}
+		if (!eglMakeCurrent(display_, surface_, surface_, context_)) {
+			WARN_LOG(Log::G3D, "%s", EGLFailure("eglMakeCurrent (external display)").c_str());
+			return false;
+		}
+		return true;
+	}
+
+	void ReleaseCurrent() override {
+		if (!eglMakeCurrent(display_, primary_, primary_, context_)) {
+			WARN_LOG(Log::G3D, "%s", EGLFailure("eglMakeCurrent (back to the main surface)").c_str());
+		}
+	}
+
+	void Swap() override {
+		if (!eglSwapBuffers(display_, surface_)) {
+			WARN_LOG(Log::G3D, "%s", EGLFailure("eglSwapBuffers (external display)").c_str());
+		}
+	}
+
+private:
+	bool MakeSurface(int width, int height, std::string *error) {
+		// The primary's format, like the Vulkan path asks for its swapchain's, and the size the caller
+		// wants rather than whatever the window would give on its own.
+		EGLint nativeVisualID = 0;
+		if (eglGetConfigAttrib(display_, config_, EGL_NATIVE_VISUAL_ID, &nativeVisualID)) {
+			ANativeWindow_setBuffersGeometry(wnd_, width, height, nativeVisualID);
+		}
+		surface_ = eglCreateWindowSurface(display_, config_, wnd_, nullptr);
+		if (surface_ == EGL_NO_SURFACE) {
+			*error = EGLFailure("eglCreateWindowSurface (external display)");
+			return false;
+		}
+		EGLint w = width, h = height;
+		eglQuerySurface(display_, surface_, EGL_WIDTH, &w);
+		eglQuerySurface(display_, surface_, EGL_HEIGHT, &h);
+		width_ = w;
+		height_ = h;
+		INFO_LOG(Log::G3D, "External display surface: %dx%d", width_, height_);
+		return true;
+	}
+
+	EGLDisplay display_;
+	EGLConfig config_;
+	EGLContext context_;
+	EGLSurface primary_;
+	EGLSurface surface_ = EGL_NO_SURFACE;
+	ANativeWindow *wnd_ = nullptr;
+	int width_ = 0;
+	int height_ = 0;
+};
+
 bool AndroidEGLGraphicsContext::ChooseConfig(std::string *errorMessage) {
 	const EGLint renderableType = EGL_OPENGL_ES2_BIT;
 
@@ -210,6 +300,15 @@ bool AndroidEGLGraphicsContext::InitSurface(WindowSystem winsys, void *data1, vo
 	}
 
 	return true;
+}
+
+std::function<GLSwapchainSurface *()> AndroidEGLGraphicsContext::CreateSwapchainSurface() {
+	if (display_ == EGL_NO_DISPLAY || context_ == EGL_NO_CONTEXT || surface_ == EGL_NO_SURFACE) {
+		return {};
+	}
+	return [this]() {
+		return new EGLSwapchainSurface(display_, config_, context_, surface_);
+	};
 }
 
 bool AndroidEGLGraphicsContext::CanChangeSwapInterval() const {

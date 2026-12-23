@@ -1,7 +1,7 @@
 # Multiple swapchains (design)
 
 Status: implemented on Metal and Vulkan, used by iOS TV mode and `--game-window` (Mac, Linux and
-Windows).
+Windows), and on Android's OpenGL backend (a second EGL window surface for an external display).
 
 The first user is an iOS "TV mode": with AirPlay connected, the game runs full screen on the TV and the
 phone shows only the touch controls (and the menus). The same mechanism is meant to carry later uses:
@@ -163,8 +163,14 @@ For a non-pacing layer, skip the pass when `nextDrawable` would block.
 
 - **D3D11:** easy, and later. Creating the `IDXGISwapChain` moves from `D3D11Context` into the draw
   context, one per HWND, and `Present()` presents each one.
-- **OpenGL:** not supported, and not planned: `multipleSwapchains` stays false. With OpenGL, the
-  platforms keep their single-display behaviour (iOS mirrors to the TV).
+- **OpenGL:** done for Android, where an external display is a second `EGLSurface` on the same context
+  and config. `GLSwapchainSurface` is the platform's window; `GLRenderManager` keeps a framebuffer per
+  swapchain, draws into it like any render target, and at present time makes the surface current,
+  `glBlitFramebuffer`s the picture to its back buffer, swaps, and puts the primary back. That blit is
+  why the cap needs `gl_extensions.blitFramebuffer`. Creating and destroying a swapchain runs on the
+  frame thread; a mutex covers creation, destruction, resize and the present, since the render thread
+  is the only thing that touches the surface. Other GL platforms don't pass a surface factory, so
+  `multipleSwapchains` stays false there.
 
 ## Frontend: outputs and roles
 
@@ -284,7 +290,8 @@ can be tested on its own.
   (Miracast, like Samsung's Smart View), and Developer options → "Simulate secondary displays".
   Casting to a Chromecast or an Android TV is mirroring only.
 - **Showing it:** while it's started, the activity watches `DisplayManager` and, when there's a
-  `DISPLAY_CATEGORY_PRESENTATION` display, the backend is Vulkan and the setting says "Show the game"
+  `DISPLAY_CATEGORY_PRESENTATION` display, the backend can draw to a second surface (Vulkan, or
+  OpenGL) and the setting says "Show the game"
   (`queryConfig("externalDisplayOutput")`), shows an `ExternalDisplayPresentation` there. Skipped
   (`whyNotATv`): displays that are part of the device (a dual-screen handheld's second screen) where
   Android can tell (the hidden `Display.getType()` says `INTERNAL`, or on 12 and up
