@@ -78,6 +78,10 @@ public:
 	int height;
 	// 2 when the framebuffer is a multiview one (single-pass stereo), and its textures are arrays.
 	int numLayers;
+	// A 1-layer copy of one colour layer, made on demand and deleted with the framebuffer. Sampling
+	// an array texture through a sampler2D is undefined, so a caller that asks for one layer gets a
+	// copy of it; created and filled on the GL thread in the queue runner.
+	GLuint color_layer_copy[2] = { 0, 0 };
 	GLuint colorDepth = 0;
 	bool z_stencil_;
 
@@ -434,7 +438,7 @@ public:
 	void BindFramebufferAsRenderTarget(GLRFramebuffer *fb, GLRRenderPassAction color, GLRRenderPassAction depth, GLRRenderPassAction stencil, uint32_t clearColor, float clearDepth, uint8_t clearStencil, const char *tag);
 
 	// Binds a framebuffer as a texture, for the following draws.
-	void BindFramebufferAsTexture(GLRFramebuffer *fb, int binding, int aspectBit);
+	void BindFramebufferAsTexture(GLRFramebuffer *fb, int binding, int aspectBit, int layer = -1);
 
 	bool CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBits, int x, int y, int w, int h, Draw::DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag);
 	void CopyImageToMemorySync(GLRTexture *texture, int mipLevel, int x, int y, int w, int h, Draw::DataFormat destFormat, uint8_t *pixels, int pixelStride, const char *tag);

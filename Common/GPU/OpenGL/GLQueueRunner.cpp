@@ -1290,7 +1290,29 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				activeSlot = slot;
 			}
 			if (c.bind_fb_texture.aspect == GL_COLOR_BUFFER_BIT) {
-				if (curTex[slot] != &c.bind_fb_texture.framebuffer->color_texture) {
+				GLRFramebuffer *fb = c.bind_fb_texture.framebuffer;
+				// A layered framebuffer's colour is an array texture. A caller asking for one layer (the
+				// Cardboard per-eye pass does) needs a plain 2D texture, since its sampler is a sampler2D
+				// and reading an array with one is undefined.
+				const bool layerCopy = c.bind_fb_texture.layer >= 0 && fb->numLayers > 1 && glCopyImageSubDataFunc;
+				if (layerCopy) {
+					const int layer = c.bind_fb_texture.layer < fb->numLayers ? c.bind_fb_texture.layer : 0;
+					if (!fb->color_layer_copy[layer]) {
+						glGenTextures(1, &fb->color_layer_copy[layer]);
+						glBindTexture(GL_TEXTURE_2D, fb->color_layer_copy[layer]);
+						glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, fb->width, fb->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+						glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+						glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+						glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+						glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+					}
+					glCopyImageSubDataFunc(fb->color_texture.texture, GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer,
+						fb->color_layer_copy[layer], GL_TEXTURE_2D, 0, 0, 0, 0,
+						fb->width, fb->height, 1);
+					// Always rebind: the copy and the array are different objects, which curTex can't tell apart.
+					glBindTexture(GL_TEXTURE_2D, fb->color_layer_copy[layer]);
+					curTex[slot] = nullptr;
+				} else if (curTex[slot] != &c.bind_fb_texture.framebuffer->color_texture) {
 					glBindTexture(c.bind_fb_texture.framebuffer->color_texture.target, c.bind_fb_texture.framebuffer->color_texture.texture);
 					curTex[slot] = &c.bind_fb_texture.framebuffer->color_texture;
 				}
@@ -2015,6 +2037,12 @@ std::string GLQueueRunner::GetGLString(int name) const {
 }
 
 GLRFramebuffer::~GLRFramebuffer() {
+	for (int i = 0; i < ARRAY_SIZE(color_layer_copy); i++) {
+		if (color_layer_copy[i]) {
+			glDeleteTextures(1, &color_layer_copy[i]);
+		}
+	}
+
 	if (handle == 0 && z_stencil_buffer == 0 && z_buffer == 0 && stencil_buffer == 0)
 		return;
 

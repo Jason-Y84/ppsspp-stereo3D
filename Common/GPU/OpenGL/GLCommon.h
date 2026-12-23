@@ -140,3 +140,8 @@ extern PFNGLISVERTEXARRAYOESPROC glIsVertexArrayOES;
 #endif
 typedef void (PPSSPP_GL_APIENTRY * PPSSPP_PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC) (GLenum target, GLenum attachment, GLuint texture, GLint level, GLint baseViewIndex, GLsizei numViews);
 extern PPSSPP_PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC glFramebufferTextureMultiviewOVRFunc;
+// Copies one layer of an array texture into a 2D texture, so a sampler2D can read a stereo
+// framebuffer's layer. glTextureView can't do it: a 2D view of an array is only allowed to take
+// layer 0.
+typedef void (PPSSPP_GL_APIENTRY * PPSSPP_PFNGLCOPYIMAGESUBDATAPROC) (GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei srcWidth, GLsizei srcHeight, GLsizei srcDepth);
+extern PPSSPP_PFNGLCOPYIMAGESUBDATAPROC glCopyImageSubDataFunc;

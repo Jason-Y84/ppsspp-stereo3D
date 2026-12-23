@@ -60,6 +60,7 @@ PPSSPP_PFNGLCLIPCONTROLEXTPROC glClipControlEXTFunc;
 
 GLExtensions gl_extensions;
 PPSSPP_PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC glFramebufferTextureMultiviewOVRFunc;
+PPSSPP_PFNGLCOPYIMAGESUBDATAPROC glCopyImageSubDataFunc;
 std::string g_all_gl_extensions;
 static std::set<std::string> g_set_gl_extensions;
 std::string g_all_egl_extensions;
@@ -462,6 +463,16 @@ bool CheckGLExtensions() {
 		gl_extensions.maxViews = maxViews;
 		INFO_LOG(Log::G3D, "Multiview supported%s (%d views)", gl_extensions.OVR_multiview2 ? " (OVR_multiview2)" : "", maxViews);
 	}
+
+	// A stereo framebuffer is an array texture, and a sampler2D cannot read one. GL 4.3's
+	// glCopyImageSubData copies a single layer into a plain 2D texture, which Cardboard's per-eye
+	// pass needs; a texture view can't, as a 2D view of an array may only take layer 0.
+#if !defined(USING_GLES2) && !PPSSPP_PLATFORM(SWITCH)
+	if (!gl_extensions.IsGLES && gl_extensions.VersionGEThan(4, 3)) {
+		glCopyImageSubDataFunc = (PPSSPP_PFNGLCOPYIMAGESUBDATAPROC)(void *)glCopyImageSubData;
+		INFO_LOG(Log::G3D, "Framebuffer layer copy %s", glCopyImageSubDataFunc ? "supported" : "unavailable");
+	}
+#endif
 
 	if (gl_extensions.IsGLES) {
 		gl_extensions.EXT_blend_func_extended = g_set_gl_extensions.count("GL_EXT_blend_func_extended") != 0;

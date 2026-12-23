@@ -162,6 +162,10 @@ struct GLRRenderData {
 			GLRFramebuffer* framebuffer;
 			int slot;
 			int aspect;
+			// The layer to sample, or -1 for the texture as a whole. A layered framebuffer is an array
+			// texture, which a sampler2D cannot read, so asking for one layer makes the runner bind a
+			// 2D view of it instead.
+			int layer;
 		} bind_fb_texture;
 		struct {
 			GLRBuffer *buffer;
