@@ -51,16 +51,6 @@
 #include "UI/MiscViews.h"
 #include "UI/SettingsPage.h"
 
-static std::string PostShaderTranslateName(std::string_view value) {
-	const ShaderInfo *info = GetPostShaderInfo(value);
-	if (info) {
-		auto ps = GetI18NCategory(I18NCat::POSTSHADERS);
-		return std::string(ps->T(value, info->name));
-	} else {
-		return std::string(value);
-	}
-}
-
 enum class HasIni {
 	NO,
 	YES,

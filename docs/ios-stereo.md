@@ -21,10 +21,26 @@ macOS keeps working stereo as long as it renders with Vulkan (MoltenVK); the two
 | M0 phone build, open questions | questions answered, `manual_generate_ipa.yml` builds | "What the code says" below |
 | M1 flag and uniforms | done | `GPU/Metal/GPU_Metal.mm:182`, `ShaderManagerMetal.mm:91-111` |
 | M2 two-layer framebuffers | done | `thin3d_metal.mm:1025-1068` (array textures), `:1293-1305` (sliced reads) |
-| M3 render pass layers | done, unverified on a device | `MetalRecordedPass::layers`, `renderTargetArrayLength`, view mask at `METAL_VIEW_MASK_INDEX` |
+| M3 render pass layers | done, unverified on a device | `MetalRecordedPass::layers`, `renderTargetArrayLength`, view mask at `METAL_VIEW_MASK_BUFFER_INDEX` |
 | M4 the stereo picture | done, unverified on a device | no generator change needed, see below |
 | M5 hunt rules | not started | |
 | M6 depth and performance | not started | |
+
+### Upstream's own Metal stereo, merged 2026-12-24
+
+Upstream 2.0.2 got stereo on Metal too, with layered rendering, so the two implementations met in the
+merge of `6b88fce`. What was taken from each:
+
+- **The plumbing is upstream's**: `MetalRenderManager` (recorded pass layers, `renderTargetArrayLength`,
+  the multiview view mask), `thin3d_metal.mm` (array textures, layer views, the multiview vertex
+  function chosen per pipeline), and the cache version, which is now the shared `SHADER_CACHE_VERSION`
+  in `GPU/Common/ShaderCommon.h` (71 here, upstream's 70 plus this fork's extra shader ID bits).
+- **The stereo itself is still ours**: `StereoUpdateUniforms` with the separation and convergence,
+  `ShaderHunt`'s per-draw keys, and `UB_VS_VR`'s `stereoX`/`stereoY`/`stereoDepth` (144 bytes). Upstream's
+  version offsets the two eye views in world space instead, which is a different picture.
+- `caps_.multiViewSupported` is upstream's `SupportsAppleFamily(MTLGPUFamilyApple5)` (A12). The Apple4
+  gate described in M1 below was our guess and was never verified on a device; upstream tested layered
+  rendering and needs Apple5. An older iPhone therefore stays mono, with the setting hidden.
 
 M2 made the textures two-layer but the render passes still bind one slice per pass, so with the flag on
 a game draws to layer 0 only and presents the left eye twice. M3 is what the picture needs first.
@@ -94,8 +110,8 @@ writing in this file.
 - `Common/GPU/Metal/thin3d_metal.mm`: `caps_.multiViewSupported` was hardcoded false, which hid the
   whole feature on iOS: the Stereoscopic 3D section of the graphics settings, `StereoscopicUIViews()`
   and `WantStereoPresentation()` all read that flag, so there was no way to even turn it on. It is now
-  `SupportsAppleFamily(MTLGPUFamilyApple4)`, the first family with layered rendering, which is what
-  writing `render_target_array_index` from the vertex shader needs.
+  `SupportsAppleFamily(MTLGPUFamilyApple5)`, which is where layered rendering starts (see the merge
+  section above), and that is what writing `render_target_array_index` from the vertex shader needs.
 
 Done when: with the flag on, the readout still renders correctly and a log line shows the separation
 reaching the shader. The picture is still mono at this point.
@@ -151,9 +167,9 @@ The depth key depends on M0 question 2.
   non-zero `valid` count on a real scene.
 - Measure the two-pass cost. A PSP-resolution scene leaves room on any recent iPhone; this milestone
   is what says whether it is enough.
-- Bump `METAL_CACHE_VERSION` in `GPU/Metal/GPU_Metal.mm`. Enabling the flag adds `VS_BIT_SIMPLE_STEREO`
-  to the vertex shader key, and the on-disk cache stores raw key bits with nothing to tell the
-  layouts apart.
+- Bump `SHADER_CACHE_VERSION` in `GPU/Common/ShaderCommon.h`. Enabling the flag adds
+  `VS_BIT_SIMPLE_STEREO` to the vertex shader key, and the on-disk caches (OpenGL, Vulkan and Metal
+  alike) store raw key bits with nothing to tell the layouts apart. The merge already took it to 71.
 
 Done when: a game with an icon following the scene depth runs at a playable frame rate on the iPhone.
 

@@ -19,7 +19,6 @@
 
 // Objective-C++ only.
 
-#include <cstddef>
 #include <cstdio>
 #include <string>
 
@@ -45,7 +44,7 @@ enum {
 
 class MetalShader {
 public:
-	MetalShader(id<MTLDevice> device, ShaderStage stage, const std::string &source, const std::string &desc);
+	MetalShader(id<MTLDevice> device, ShaderStage stage, const std::string &source, const std::string &desc, bool multiview);
 
 	// Only translation failures. Compile failures show up when the pipeline is created.
 	bool Failed() const { return function == nil; }
@@ -61,7 +60,7 @@ public:
 class MetalVertexShader : public MetalShader {
 public:
 	MetalVertexShader(id<MTLDevice> device, VShaderID vsid, VertexShaderFlags flags, const std::string &source)
-		: MetalShader(device, ShaderStage::Vertex, source, vsid.Description()), id_(vsid), flags_(flags) {}
+		: MetalShader(device, ShaderStage::Vertex, source, vsid.Description(), gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)), id_(vsid), flags_(flags) {}
 	VShaderID id_;
 	VertexShaderFlags flags_;
 };
@@ -69,7 +68,7 @@ public:
 class MetalFragmentShader : public MetalShader {
 public:
 	MetalFragmentShader(id<MTLDevice> device, FShaderID fsid, FragmentShaderFlags flags, const std::string &source)
-		: MetalShader(device, ShaderStage::Fragment, source, fsid.Description()), id_(fsid), flags_(flags) {}
+		: MetalShader(device, ShaderStage::Fragment, source, fsid.Description(), false), id_(fsid), flags_(flags) {}
 	FShaderID id_;
 	FragmentShaderFlags flags_;
 };
@@ -100,9 +99,12 @@ public:
 
 	// Returns the dirty uniform flags.
 	uint64_t UpdateUniforms(bool useBufferedRendering, bool pixelMapped);
-	const UB_VS_FS_Base &BaseUniforms() const { return uniforms_.base; }
+	// With flat stereo, the base buffer has the VR uniforms at the end (BaseBufferSize).
+	const void *BaseUniforms() const { return &uniforms_.ub_base; }
+	static size_t BaseBufferSize() {
+		return UseVRUniforms() ? sizeof(UB_VS_FS_Base) + sizeof(UB_VS_VR) : sizeof(UB_VS_FS_Base);
+	}
 	const UB_VS_Lights &LightUniforms() const { return ub_lights_; }
-	static uint32_t BaseUniformsSize();
 
 private:
 	void Clear();
@@ -112,13 +114,11 @@ private:
 	DenseHashMap<FShaderID, MetalFragmentShader *> fsCache_;
 	char *codeBuffer_;
 
-	// The stereo block follows the base one in memory, so one push carries both.
-	struct Uniforms {
-		UB_VS_FS_Base base{};
-		UB_VS_VR vr{};
+	struct BaseUniformBlock {
+		UB_VS_FS_Base ub_base{};
+		UB_VS_VR ub_vr{};  // Right after ub_base, pushed with it for stereo.
 	};
-	static_assert(offsetof(Uniforms, vr) == sizeof(UB_VS_FS_Base));
-	Uniforms uniforms_;
+	BaseUniformBlock uniforms_;
 	UB_VS_Lights ub_lights_{};
 
 	VShaderID lastVSID_;

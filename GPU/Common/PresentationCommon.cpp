@@ -400,9 +400,12 @@ bool PresentationCommon::UpdatePostShader(const DisplayLayoutConfig &config) {
 
 	// The stereo shader is looked up in the same list the configured post shaders come from, and this
 	// runs before anything else has had a chance to fill it, so load it here first.
-	ReloadAllPostShaderInfo(draw_);
+	const bool useStereo = WantStereoPresentation();
+	if (useStereo || !g_Config.vPostShaderNames.empty()) {
+		ReloadAllPostShaderInfo(draw_);
+	}
 
-	if (WantStereoPresentation()) {
+	if (useStereo) {
 		const ShaderInfo *stereoShaderInfo = GetPostShaderInfo(g_Config.sStereoToMonoShader);
 		if (stereoShaderInfo) {
 			bool result = CompilePostShader(stereoShaderInfo, &stereoPipeline_);
@@ -693,7 +696,8 @@ Draw::Pipeline *PresentationCommon::CreatePipeline(std::vector<Draw::ShaderModul
 	DepthStencilState *depth = draw_->CreateDepthStencilState({ false, false, Comparison::LESS });
 	BlendState *blendstateOff = alphaBlend ?
 		draw_->CreateBlendState({ true, 0xF, BlendFactor::SRC_ALPHA, BlendFactor::ONE_MINUS_SRC_ALPHA, BlendOp::ADD, BlendFactor::ONE, BlendFactor::ONE_MINUS_SRC_ALPHA, BlendOp::ADD }) :
-		draw_->CreateBlendState({ false, 0xF });
+		// The PSP's alpha is its stencil. Where the window is shown with its alpha, keep the clear's 1 instead.
+		draw_->CreateBlendState({ false, draw_->GetBugs().Has(Bugs::WINDOW_ALPHA_SHOWN) ? 0x7 : 0xF });
 	RasterState *rasterNoCull = draw_->CreateRasterState({});
 
 	PipelineDesc pipelineDesc{ Primitive::TRIANGLE_STRIP, shaders, inputLayout, depth, blendstateOff, rasterNoCull, uniformDesc };
