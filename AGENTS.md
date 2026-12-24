@@ -163,11 +163,12 @@ separate thing and goes up on every build, so a device always accepts the instal
 
 | Build | File name | Goes in |
 |---|---|---|
-| Android, normal | `ppsspp-android-<version>.apk` | `releases/android/` |
-| Android, VR headsets (OpenXR) | `ppsspp-openxr-<version>.apk` | `releases/vr/` |
-| Windows | `ppsspp-windows-<version>.zip`, with both exes and the `assets` they need inside | `releases/windows/` |
+| Android, normal | `ppsspp-stereo3D-android-<version>.apk` | `releases/android/` |
+| Android, VR headsets (OpenXR) | `ppsspp-stereo3D-openxr-<version>.apk` | `releases/vr/` |
+| Windows | `ppsspp-stereo3D-windows-<version>.zip`, with both exes and the `assets` they need inside | `releases/windows/` |
 
-- Lower case with hyphens: no `stereo3d`, no `debug`, no branch name, no ABI.
+- The `stereo3D` marker is what tells a fork build from the main one: keep it, with that spelling.
+- Lower case with hyphens otherwise: no `debug`, no branch name, no ABI.
 - `-PANDROID_VERSION_NAME` is free to say whatever it should in the app; the file name follows the table.
 - The Windows zip holds `PPSSPPWindows64.exe`, `PPSSPPWindows.exe` and `assets/`: neither exe is any use
   without the fork's shaders in `assets`, so they ship together.
@@ -221,7 +222,7 @@ $env:ANDROID_SDK_ROOT="D:\android-tools\sdk"
   task rather than an argument problem.
 - The APK lands in `android\build\outputs\apk\normal\debug\android-normal-debug.apk`: three ABIs
   (`armeabi-v7a`, `arm64-v8a`, `x86_64`), signed with `android/debug.keystore`. Copy it over
-  `releases/android/ppsspp-android-<version>.apk`, or `releases/vr/ppsspp-openxr-<version>.apk` for the
+  `releases/android/ppsspp-stereo3D-android-<version>.apk`, or `releases/vr/ppsspp-stereo3D-openxr-<version>.apk` for the
   `:android:assembleVrDebug` one (see Build artifact names above).
 - Only debug is usable from this machine: `RELEASE_STORE_FILE` is unset, so release builds come out
   unsigned and Gradle says so at configure time.
