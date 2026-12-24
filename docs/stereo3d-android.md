@@ -178,7 +178,7 @@ vec4 outPos = mul(u_proj, viewPos);
 - 单元测试：偏移公式与 `w_conv` 反解。
 - frametests：SBS 输出左右两半不同、HUD 零视差。
 - `python test.py -g --graphics=software` 无非立体回归。
-- 注意：改 shader 生成需确认是否要 bump `CACHE_VERSION`（GL/Vulkan）与 `METAL_CACHE_VERSION`。
+- 注意：改 shader 生成需确认是否要 bump `SHADER_CACHE_VERSION`（`GPU/Common/ShaderCommon.h`，GL/Vulkan/Metal 共用）。
 
 ## 7. 风险
 
