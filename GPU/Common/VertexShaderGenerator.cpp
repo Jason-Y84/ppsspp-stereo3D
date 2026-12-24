@@ -579,8 +579,9 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			}
 		}
 
-		if (useSimpleStereo) {
-			// Each eye's view, from the headset or flat stereo's fixed eye separation (multiview, Vulkan).
+		if (useSimpleStereo && gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
+			// Each eye's view comes from the headset (Vulkan's multiview). Flat stereo keeps one view and
+			// moves the eyes in the offset below, and on OpenGL gl_ViewIndex does not exist at all.
 			WRITE(p, "  vec4 viewPos = vec4(mul(vec4(worldpos, 1.0), gl_ViewIndex == 0 ? u_view : u_viewR).xyz, 1.0);\n");
 		} else {
 			WRITE(p, "  vec4 viewPos = vec4(mul(vec4(worldpos, 1.0), u_view).xyz, 1.0);\n");
