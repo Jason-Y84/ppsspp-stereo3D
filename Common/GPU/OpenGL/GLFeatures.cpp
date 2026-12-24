@@ -59,8 +59,10 @@ PPSSPP_PFNGLCLIPCONTROLEXTPROC glClipControlEXTFunc;
 #endif
 
 GLExtensions gl_extensions;
+#if PPSSPP_API(ANY_GL)
 PPSSPP_PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC glFramebufferTextureMultiviewOVRFunc;
 PPSSPP_PFNGLCOPYIMAGESUBDATAPROC glCopyImageSubDataFunc;
+#endif
 std::string g_all_gl_extensions;
 static std::set<std::string> g_set_gl_extensions;
 std::string g_all_egl_extensions;
