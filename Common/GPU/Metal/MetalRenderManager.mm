@@ -126,6 +126,9 @@ bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslat
 		spirv_cross::CompilerMSL::Options options = msl.get_msl_options();
 #if PPSSPP_PLATFORM(IOS)
 		options.platform = spirv_cross::CompilerMSL::Options::iOS;
+		// A multiview vertex shader subtracts the view index out of [[base_instance]]. SPIRV-Cross refuses
+		// to translate one on iOS without this, which leaves the game with no vertex function at all.
+		options.ios_support_base_vertex_instance = true;
 #else
 		options.platform = spirv_cross::CompilerMSL::Options::macOS;
 #endif
