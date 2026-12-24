@@ -36,6 +36,7 @@ public:
 	u32 CheckGPUFeatures() const override;
 
 	void BeginHostFrame(const DisplayLayoutConfig &config) override;
+	void EndHostFrame() override;
 
 	void GetStats(StringWriter &w) override;
 	void DeviceLost() override;

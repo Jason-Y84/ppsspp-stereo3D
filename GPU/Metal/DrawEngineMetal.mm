@@ -28,6 +28,7 @@
 #include "GPU/GPUCommon.h"
 #include "GPU/ge_constants.h"
 #include "GPU/Common/SoftwareTransformCommon.h"
+#include "GPU/Common/ShaderHunt.h"
 #include "GPU/Common/VertexDecoderCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Metal/DrawEngineMetal.h"
@@ -215,6 +216,7 @@ void DrawEngineMetal::ClearPipelines() {
 
 void DrawEngineMetal::BeginFrame() {
 	DrawEngineCommon::BeginFrame();
+	ShaderHunt::BeginFrame();
 	if (!invalidationCallbackInstalled_) {
 		draw_->SetInvalidationCallback(std::bind(&DrawEngineMetal::Invalidate, this, std::placeholders::_1));
 		invalidationCallbackInstalled_ = true;
@@ -715,6 +717,11 @@ void DrawEngineMetal::Flush() {
 			VShaderID vsid;
 			FShaderID fsid;
 			shaderManager_->GetShaderIDs(prim, dec_->VertexType(), &vsid, &fsid, pipelineState_, hwTransform, hwTransform ? cpuClip.ShaderFlags(clipInfoFlags_) : clipInfoFlags_);
+			// Shader hunt: dropping every draw of the hunted shader names the pass behind a wrong eye
+			// offset from the picture alone. A null pipeline takes the draw out where a failed one does.
+			if (ShaderHunt::Visible() && ShaderHunt::Skip(vsid.ToUint64(), fsid.ToUint64())) {
+				return nullptr;
+			}
 			// This might copy the framebuffer, which interrupts the render pass. So it goes before the pipeline lookup,
 			// which depends on the render target.
 			BindShaderBlendTex();

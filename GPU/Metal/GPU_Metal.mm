@@ -28,6 +28,7 @@
 #include "Core/ELF/ParamSFO.h"
 #include "GPU/GPUState.h"
 #include "GPU/Common/ShaderCommon.h"
+#include "GPU/Common/ShaderHunt.h"
 #include "GPU/Metal/GPU_Metal.h"
 #include "GPU/Metal/DrawEngineMetal.h"
 #include "GPU/Metal/FramebufferManagerMetal.h"
@@ -198,6 +199,15 @@ void GPU_Metal::BeginHostFrame(const DisplayLayoutConfig &config) {
 		framebufferManager_->ClearAllDepthBuffers();
 		gstate_c.useFlagsChanged = false;
 	}
+}
+
+void GPU_Metal::EndHostFrame() {
+	// The emulated frame's draws are recorded, so this is the last point before presentation takes over.
+	// The same call the Vulkan and OpenGL backends make, and it only runs when a hunt rule asks for it.
+	if (framebufferManager_ && ShaderHunt::WantsSceneDepth() && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+		framebufferManager_->SampleSceneDepth();
+	}
+	GPUCommonHW::EndHostFrame();
 }
 
 void GPU_Metal::FinishDeferred() {

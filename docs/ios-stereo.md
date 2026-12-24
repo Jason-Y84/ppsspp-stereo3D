@@ -23,8 +23,8 @@ macOS keeps working stereo as long as it renders with Vulkan (MoltenVK); the two
 | M2 two-layer framebuffers | done | `thin3d_metal.mm:1025-1068` (array textures), `:1293-1305` (sliced reads) |
 | M3 render pass layers | done, unverified on a device | `MetalRecordedPass::layers`, `renderTargetArrayLength`, view mask at `METAL_VIEW_MASK_BUFFER_INDEX` |
 | M4 the stereo picture | done, unverified on a device | no generator change needed, see below |
-| M5 hunt rules | not started | |
-| M6 depth and performance | not started | |
+| M5 hunt rules | wired, unverified on a device | `DrawEngineMetal.mm` `BeginFrame`, the `ShaderHunt::Skip` check in `updatePipeline` |
+| M6 depth and performance | depth sample wired, unverified; cost not measured | `GPU_Metal::EndHostFrame`, `SampleSceneDepth` |
 
 ### Upstream's own Metal stereo, merged 2026-12-24
 
