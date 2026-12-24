@@ -161,11 +161,11 @@ branch. With upstream 2.0.1, the version in the name stays `2.0.1` for any numbe
 moves when the user asks for it to move with a new upstream release. The Android `versionCode` is a
 separate thing and goes up on every build, so a device always accepts the install.
 
-| Build | File name |
-|---|---|
-| Android, normal | `ppsspp-android-<version>.apk` |
-| Android, VR headsets (OpenXR) | `ppsspp-openxr-<version>.apk` |
-| Windows | `ppsspp-windows-<version>.zip`, with both exes and the `assets` they need inside |
+| Build | File name | Goes in |
+|---|---|---|
+| Android, normal | `ppsspp-android-<version>.apk` | `releases/android/` |
+| Android, VR headsets (OpenXR) | `ppsspp-openxr-<version>.apk` | `releases/vr/` |
+| Windows | `ppsspp-windows-<version>.zip`, with both exes and the `assets` they need inside | `releases/windows/` |
 
 - Lower case with hyphens: no `stereo3d`, no `debug`, no branch name, no ABI.
 - `-PANDROID_VERSION_NAME` is free to say whatever it should in the app; the file name follows the table.
@@ -221,7 +221,7 @@ $env:ANDROID_SDK_ROOT="D:\android-tools\sdk"
   task rather than an argument problem.
 - The APK lands in `android\build\outputs\apk\normal\debug\android-normal-debug.apk`: three ABIs
   (`armeabi-v7a`, `arm64-v8a`, `x86_64`), signed with `android/debug.keystore`. Copy it over
-  `releases/android/ppsspp-android-<version>.apk`, or `ppsspp-openxr-<version>.apk` for the
+  `releases/android/ppsspp-android-<version>.apk`, or `releases/vr/ppsspp-openxr-<version>.apk` for the
   `:android:assembleVrDebug` one (see Build artifact names above).
 - Only debug is usable from this machine: `RELEASE_STORE_FILE` is unset, so release builds come out
   unsigned and Gradle says so at configure time.
