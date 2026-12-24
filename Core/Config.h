@@ -274,6 +274,7 @@ public:
 	bool bCompressSymbols;
 	bool bCacheFullIsoInRam;
 	bool bAutoUpgradeFirmware;
+	bool bLaunchXmbAtStartup;  // When started without a game to boot, like --vsh.
 	// The game screen's "Compress game" (UI/GamePacker.h).
 	int iCSOPreset;  // CSOCompress::Preset: 0 = Best, 1 = PSP Compatible
 	bool bPackKeepOriginal;
@@ -442,7 +443,7 @@ public:
 	// Per-eye horizontal separation in NDC (screen fraction).
 	float fStereoSeparation;
 	// Convergence plane distance, in the clip w units the vertex shader offsets against (w is the view
-// distance): the parallax is zero there and grows to fStereoSeparation at infinity.
+	// distance): the parallax is zero there and grows to fStereoSeparation at infinity.
 	float fStereoConvergence;
 	bool bStereoSwapEyes;
 	// Lay the eyes out at full resolution in one frame (32:9 for side-by-side) rather than
@@ -702,6 +703,10 @@ public:
 	int iAdhocSimJitterMs;  // Up to this much more, at random (order is kept).
 	int iAdhocSimLossPercent;  // Datagrams dropped.
 
+	// The default: the list from the report server, with its monitor data. https only.
+	static constexpr const char *ADHOC_SERVER_LIST_URL = "https://report.ppsspp.org/api/v1/adhoc-servers";
+	// The same list without the monitor data, also over http. The fallback, and the old default.
+	static constexpr const char *ADHOC_SERVER_LIST_URL_STATIC = "http://metadata.ppsspp.org/adhoc-servers.json";
 	std::string sAdhocServerListUrl;
 	std::vector<std::string> vCustomAdhocServerList;
 	std::vector<std::string> vCustomAdhocServerListWithRelay;
@@ -952,6 +957,8 @@ private:
 };
 
 std::string CreateRandMAC();
+// False for an address peers can't send to: malformed, all zero, or with the group bit set.
+bool IsUsableMAC(const std::string &str);
 std::string DefaultProAdhocServer();
 
 // The frame rate limit for an alternative speed. Unlimited (0) and disabled (negative) stay as they are.

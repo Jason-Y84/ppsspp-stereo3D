@@ -129,9 +129,9 @@ public:
 	uint32_t PushBaseBuffer(VulkanPushPool *dest, VkBuffer *buf) const {
 		return dest->Push(&uniforms_->ub_base, BaseBufferSize(), uboAlignment_, buf);
 	}
-	// With VR or plain stereo, the base buffer has the extra uniforms at the end.
+	// With VR or flat stereo, the base buffer has the VR uniforms at the end.
 	static uint32_t BaseBufferSize() {
-		return (gstate_c.Use(GPU_USE_VIRTUAL_REALITY) || gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) ? (uint32_t)(sizeof(UB_VS_FS_Base) + sizeof(UB_VS_VR)) : (uint32_t)sizeof(UB_VS_FS_Base);
+		return UseVRUniforms() ? (uint32_t)(sizeof(UB_VS_FS_Base) + sizeof(UB_VS_VR)) : (uint32_t)sizeof(UB_VS_FS_Base);
 	}
 	uint32_t PushLightBuffer(VulkanPushPool *dest, VkBuffer *buf) const {
 		return dest->Push(&uniforms_->ub_lights, sizeof(uniforms_->ub_lights), uboAlignment_, buf);

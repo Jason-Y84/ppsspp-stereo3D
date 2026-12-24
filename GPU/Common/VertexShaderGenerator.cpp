@@ -218,7 +218,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 	if (compat.shaderLanguage == GLSL_VULKAN) {
 		WRITE(p, "\n");
 
-		WRITE(p, "layout (std140, set = 0, binding = %d) uniform baseVars {\n%s%s};\n", DRAW_BINDING_DYNUBO_BASE, ub_baseStr, (gstate_c.Use(GPU_USE_VIRTUAL_REALITY) || useSimpleStereo) ? ub_vrStr : "");
+		WRITE(p, "layout (std140, set = 0, binding = %d) uniform baseVars {\n%s%s};\n", DRAW_BINDING_DYNUBO_BASE, ub_baseStr, (UseVRUniforms() || useSimpleStereo) ? ub_vrStr : "");
 		if (enableLighting || doShadeMapping || readUnusedLights)
 			WRITE(p, "layout (std140, set = 0, binding = %d) uniform lightVars {\n%s};\n", DRAW_BINDING_DYNUBO_LIGHT, ub_vs_lightsStr);
 
@@ -579,8 +579,8 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			}
 		}
 
-		if (useSimpleStereo && gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
-			// Each eye's view comes from the headset (multiview, Vulkan).
+		if (useSimpleStereo) {
+			// Each eye's view, from the headset or flat stereo's fixed eye separation (multiview, Vulkan).
 			WRITE(p, "  vec4 viewPos = vec4(mul(vec4(worldpos, 1.0), gl_ViewIndex == 0 ? u_view : u_viewR).xyz, 1.0);\n");
 		} else {
 			WRITE(p, "  vec4 viewPos = vec4(mul(vec4(worldpos, 1.0), u_view).xyz, 1.0);\n");

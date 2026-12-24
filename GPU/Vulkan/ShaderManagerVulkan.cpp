@@ -423,9 +423,6 @@ enum class VulkanCacheDetectFlags {
 };
 
 #define CACHE_HEADER_MAGIC 0xff51f420 
-// Bumped for the stereo offset the VR vertex shader now applies: the IDs did not change, so an older
-// cache would hand back SPIR-V compiled without it, and the pair would stay mono.
-#define CACHE_VERSION 74
 
 struct VulkanCacheHeader {
 	uint32_t magic;
@@ -447,8 +444,8 @@ bool ShaderManagerVulkan::LoadCacheFlags(FILE *f, DrawEngineVulkan *drawEngine) 
 		WARN_LOG(Log::G3D, "Shader cache magic mismatch");
 		return false;
 	}
-	if (header.version != CACHE_VERSION) {
-		WARN_LOG(Log::G3D, "Shader cache version mismatch, %d, expected %d", header.version, CACHE_VERSION);
+	if (header.version != SHADER_CACHE_VERSION) {
+		WARN_LOG(Log::G3D, "Shader cache version mismatch, %d, expected %d", header.version, SHADER_CACHE_VERSION);
 		return false;
 	}
 
@@ -533,7 +530,7 @@ bool ShaderManagerVulkan::LoadCache(FILE *f) {
 void ShaderManagerVulkan::SaveCache(FILE *f, DrawEngineVulkan *drawEngine) {
 	VulkanCacheHeader header{};
 	header.magic = CACHE_HEADER_MAGIC;
-	header.version = CACHE_VERSION;
+	header.version = SHADER_CACHE_VERSION;
 	header.useFlags = gstate_c.GetUseFlags();
 	header.detectFlags = 0;
 	header.numVertexShaders = (int)vsCache_.size();

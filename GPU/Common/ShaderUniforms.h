@@ -120,6 +120,11 @@ struct alignas(16) UB_VS_VR {
 };
 static_assert(sizeof(UB_VS_VR) == 144);
 
+// Whether the vertex shader's base block ends with UB_VS_VR.
+inline bool UseVRUniforms() {
+	return gstate_c.Use(GPU_USE_VIRTUAL_REALITY | GPU_USE_SIMPLE_STEREO_PERSPECTIVE);
+}
+
 static const char * const ub_vrStr =
 R"(  mat4 u_proj_lens;
   mat3x4 u_viewR;

@@ -175,6 +175,13 @@ enum {
 
 class Path;
 
+// The version of the OpenGL, Vulkan and Metal shader caches on disk, shared so one bump invalidates all three.
+// Bump it when anything they store changes meaning: the shader IDs (ShaderId.h), or the Vulkan and Metal
+// pipeline keys and vertex format IDs.
+// 71 rather than upstream's 70: this fork's ShaderId has stereo bits upstream's doesn't, so the IDs of a
+// cache written by an upstream build mean something else here.
+constexpr uint32_t SHADER_CACHE_VERSION = 71;
+
 // The shader caches end in a checksum of everything before it, so a damaged file gets rebuilt instead of loaded.
 // Appends it to a cache that has just been written and closed.
 bool AppendShaderCacheChecksum(const Path &filename);
