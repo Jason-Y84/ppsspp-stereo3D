@@ -42,6 +42,15 @@ same picture shrunk down in front of your eyes. PPSSPP can send the game straigh
 own screen instead (Graphics settings, **External display → Show the game**) and fill it side by side,
 half width per eye. The glasses do the stereo combining, so the picture fills the view.
 
+**Cardboard VR (Android)**
+
+Upstream already has Google Cardboard support, which splits the screen into one lens view per eye,
+but both views hold the same picture, so the game stays flat inside the holder. This fork connects
+the stereo path to it: turn on **Stereo rendering** and each lens view gets that eye's own picture, so
+the game finally has real depth in the cardboard. Turn the mode on with **Enable Cardboard VR** in the
+display layout settings, then size each lens view and shift it with the screen size and X/Y shift
+settings to match your holder.
+
 **Shader Hunt**
 
 Some games draw interface elements (health bars, subtitles) with the same perspective matrix as the
