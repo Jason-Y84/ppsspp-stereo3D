@@ -2371,7 +2371,7 @@ void Config::CheckForUpdate() {
 
 	const bool checkThisTime = iRunCount % UPDATE_CHECK_FREQ == 0;
 	if (checkThisTime) {
-		const char *versionUrl = "http://www.ppsspp.org/version.json";
+		const char *versionUrl = "https://cdn.jsdelivr.net/gh/Jason-Y84/ppsspp-stereo3D@master/version.json";
 		const char *acceptMime = "application/json, text/*; q=0.9, */*; q=0.8";
 		g_DownloadManager.StartDownload(versionUrl, Path(), http::RequestFlags::Default, acceptMime, "version", [this](http::Request &download) { VersionJsonDownloadCompleted(download); });
 	}
