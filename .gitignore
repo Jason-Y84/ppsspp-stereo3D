@@ -160,3 +160,6 @@ __pycache__
 # This fork's private notes on the stereo work. They stay on disk, for us only.
 docs/stereo3d-android.md
 docs/ios-stereo.md
+
+# The agent rules for this fork stay local; they are not something to publish.
+AGENTS.md
