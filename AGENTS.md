@@ -247,6 +247,42 @@ report from a device, the on-device UI).
 
 UWP, the legacy Android NDK build and the libretro core have their own build systems.
 
+### Releases (this fork)
+
+Do not create or update a GitHub Release unless the user asks for one. Building is not publishing:
+products go to `releases/` (and the Windows ones to `G:\Program Files\PPSSPP\`) and stay local. A
+release is only made on request, since it is what every installed build is then told to download.
+
+When a release is asked for:
+
+1. Tag it `vX.Y.Z-stereo3D` and attach the products for the platforms that changed: the Android APK,
+   the VR APK, the Windows zip and the iOS IPA. Re-upload the two extras zips
+   (`-game-presets-`, `-hunt-rules-`) when their contents changed.
+2. Set `version.json` to `vX.Y.Z` and push it in the same step, or installed builds are never told
+   about the release.
+3. Say in the release notes what changed and which asset is for which device.
+
+### Releases and the in-app update check (this fork)
+
+The update check reads this fork's own version file, not upstream's:
+
+- `Config::CheckForUpdate()` fetches
+  `https://cdn.jsdelivr.net/gh/Jason-Y84/ppsspp-stereo3D@master/version.json`. jsDelivr rather than
+  `raw.githubusercontent.com`, which is unreachable from mainland China much of the time. It runs every
+  5 starts and compares the `version` field against `PPSSPP_GIT_VERSION`.
+- **Shipping a release takes two steps**: tag it `vX.Y.Z-stereo3D`, and set `version.json` (repository
+  root) to `"vX.Y.Z"`. Only the `X.Y.Z` prefix is compared (`Version::ParseVersionString` reads
+  `%d.%d.%d`), so the `-stereo3D` suffix in the tag does not matter, but the version file has to name
+  the version users should be on, or no reminder appears.
+- The reminder's **Download** button opens `https://github.com/Jason-Y84/ppsspp-stereo3D/releases`
+  (`MainScreen::OnDownloadUpgrade`), not a store or ppsspp.org: these builds are on no store.
+- `SupportsUpgradeCheck()` covers Windows, Linux, macOS, Android and the App Store iOS build. The
+  unsigned iOS build from CI is not `IOS_APP_STORE` and does not check.
+- jsDelivr caches `@master`, so a `version.json` change takes a while to show up. After shipping,
+  confirm it with `curl https://cdn.jsdelivr.net/gh/Jason-Y84/ppsspp-stereo3D@master/version.json`.
+- Builds older than `acf759d` still fetch ppsspp.org and open the Play listing, so the reminder only
+  works on builds from that commit onwards.
+
 ## Testing
 
 After a chunk of work (not after every edit), run both suites:
