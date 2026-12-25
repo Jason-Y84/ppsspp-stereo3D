@@ -21,10 +21,18 @@ macOS keeps working stereo as long as it renders with Vulkan (MoltenVK); the two
 | M0 phone build, open questions | questions answered, `manual_generate_ipa.yml` builds | "What the code says" below |
 | M1 flag and uniforms | done | `GPU/Metal/GPU_Metal.mm:182`, `ShaderManagerMetal.mm:91-111` |
 | M2 two-layer framebuffers | done | `thin3d_metal.mm:1025-1068` (array textures), `:1293-1305` (sliced reads) |
-| M3 render pass layers | done, unverified on a device | `MetalRecordedPass::layers`, `renderTargetArrayLength`, view mask at `METAL_VIEW_MASK_BUFFER_INDEX` |
-| M4 the stereo picture | done, unverified on a device | no generator change needed, see below |
-| M5 hunt rules | wired, unverified on a device | `DrawEngineMetal.mm` `BeginFrame`, the `ShaderHunt::Skip` check in `updatePipeline` |
-| M6 depth and performance | depth sample wired, unverified; cost not measured | `GPU_Metal::EndHostFrame`, `SampleSceneDepth` |
+| M3 render pass layers | works on a device | `MetalRecordedPass::layers`, `renderTargetArrayLength`, view mask at `METAL_VIEW_MASK_BUFFER_INDEX` |
+| M4 the stereo picture | works on a device, parallax correct | no generator change needed, see below |
+| M5 hunt rules | rule files load; the keys have no iOS input path | `DrawEngineMetal.mm` `BeginFrame`, the `ShaderHunt::Skip` check in `updatePipeline` |
+| M6 depth and performance | depth sample wired, unverified; two-layer cost fine on a phone | `GPU_Metal::EndHostFrame`, `SampleSceneDepth` |
+
+The build from `dca5360` (2026-12-25, `v2.0.2-139-gdca5360`) boots on an iPhone with stereo on, plays
+several games at an acceptable frame rate, and shows correct parallax; the separation and convergence
+settings take effect. The `memstick/PSP/hunt/<GAMEID>/` rules recorded on Windows are found there too,
+since that path is backend-independent - the rules load, but nothing on iOS can press `6`, `8`, `9` or
+`5`. Hunt is driven by key events and iOS has no keyboard, the same as Android, so a rule can only be
+recorded on a desktop today; driving it from the soft keyboard is a separate question, filed under
+"what M5 still needs" rather than a gap in the Metal backend.
 
 ### Upstream's own Metal stereo, merged 2026-12-24
 
