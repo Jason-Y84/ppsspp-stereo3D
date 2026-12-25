@@ -156,3 +156,7 @@ cmake-build-*/
 /.vscode/
 
 __pycache__
+
+# This fork's private notes on the stereo work. They stay on disk, for us only.
+docs/stereo3d-android.md
+docs/ios-stereo.md
