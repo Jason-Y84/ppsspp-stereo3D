@@ -360,6 +360,9 @@ public:
 
 	bool bShowImDebugger;
 
+	// Touch devices have no keyboard, so the shader hunt keys get a row of buttons over the picture.
+	bool bShaderHuntButtons;
+
 	int iFrameSkip;
 	bool bAutoFrameSkip;
 

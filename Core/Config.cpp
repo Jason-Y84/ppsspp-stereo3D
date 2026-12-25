@@ -381,6 +381,7 @@ static constexpr ConfigSetting generalSettings[] = {
 	ConfigSetting("CurrentDirectory", SETTING(g_Config, currentDirectory), "", CfgFlag::DEFAULT),
 	ConfigSetting("ShowDebuggerOnLoad", SETTING(g_Config, bShowDebuggerOnLoad), false, CfgFlag::DEFAULT),
 	ConfigSetting("ShowImDebugger", SETTING(g_Config, bShowImDebugger), false, CfgFlag::DONT_SAVE),
+	ConfigSetting("ShaderHuntButtons", SETTING(g_Config, bShaderHuntButtons), false, CfgFlag::DEFAULT),
 	ConfigSetting("CheckForNewVersion", SETTING(g_Config, bCheckForNewVersion), true, CfgFlag::DEFAULT)
 		.Label(I18NCat::SYSTEM, "VersionCheck", "Check for new versions of PPSSPP").OnChanged(&OnCheckForNewVersionChanged),
 #if PPSSPP_PLATFORM(WINDOWS) && PPSSPP_ARCH(X86)

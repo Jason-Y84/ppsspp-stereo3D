@@ -179,6 +179,13 @@ private:
 	UI::Button *cardboardDisableButton_ = nullptr;
 	UI::View *playHereView_ = nullptr;  // "Play on this screen", while the game is on another output.
 
+	// The hunt key row drawn over the picture: segments of the screen, refreshed every frame they are
+	// drawn, and hit-tested by the touch handler.
+	void UpdateHuntButtons();
+	static constexpr int NUM_HUNT_BUTTONS = 5;
+	Bounds huntButtonRects_[NUM_HUNT_BUTTONS];
+	bool huntButtonsValid_ = false;
+
 	std::string extraAssertInfoStr_;
 
 	std::mutex queuedVirtKeysLock_;

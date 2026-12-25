@@ -1339,6 +1339,17 @@ bool EmuScreen::touch(const TouchInput &touch) {
 
 	bool ignoreGamepad = false;
 
+	// The hunt row sits over the picture, so it takes the tap before the game and the touch controls do.
+	if (g_Config.bShaderHuntButtons && huntButtonsValid_ && (touch.flags & TouchInputFlags::DOWN) != 0) {
+		static const int keys[NUM_HUNT_BUTTONS] = { NKCODE_0, NKCODE_5, NKCODE_6, NKCODE_8, NKCODE_9 };
+		for (int i = 0; i < NUM_HUNT_BUTTONS; i++) {
+			if (huntButtonRects_[i].Contains(touch.x, touch.y)) {
+				ShaderHunt::Key(keys[i]);
+				return true;
+			}
+		}
+	}
+
 	if (chatMenu_ && chatMenu_->GetVisibility() == UI::V_VISIBLE) {
 		// Avoid pressing touch button behind the chat
 		if (chatMenu_->Contains(touch.x, touch.y)) {
@@ -1866,6 +1877,19 @@ void EmuScreen::drawGameOnOutputMessage() {
 	dc.Flush();
 }
 
+void EmuScreen::UpdateHuntButtons() {
+	const float size = 40.0f;
+	const float gap = 6.0f;
+	// Under the readout label when it is up, at the top left otherwise.
+	float x = 8.0f;
+	const float y = ShaderHunt::Visible() ? 42.0f : 8.0f;
+	for (int i = 0; i < NUM_HUNT_BUTTONS; i++) {
+		huntButtonRects_[i] = Bounds(x, y, size, size);
+		x += size + gap;
+	}
+	huntButtonsValid_ = true;
+}
+
 void EmuScreen::darken() {
 	if (screenManager()->topScreen()->wantBrightBackground()) {
 		return;
@@ -2114,12 +2138,23 @@ ScreenRenderFlags EmuScreen::render(ScreenRenderMode mode) {
 
 	// The shader hunt readout goes over the picture, not through g_OSD: on-screen messages are
 	// dropped while a game runs.
-	if (ShaderHunt::Visible()) {
+	if (ShaderHunt::Visible() || g_Config.bShaderHuntButtons) {
 		draw->SetViewport(viewport);
 		draw->SetScissorRect(0, 0, g_display.pixel_xres, g_display.pixel_yres);
 		UIContext &dc = *screenManager()->getUIContext();
 		dc.Begin();
-		dc.DrawText(dc.GetTheme().uiFont, ShaderHunt::Label(), 8.0f, 8.0f, 0xFFFFFFFF);
+		if (ShaderHunt::Visible()) {
+			dc.DrawText(dc.GetTheme().uiFont, ShaderHunt::Label(), 8.0f, 8.0f, 0xFFFFFFFF);
+		}
+		if (g_Config.bShaderHuntButtons) {
+			UpdateHuntButtons();
+			static const char *labels[NUM_HUNT_BUTTONS] = { "0", "5", "6", "8", "9" };
+			for (int i = 0; i < NUM_HUNT_BUTTONS; i++) {
+				const Bounds &b = huntButtonRects_[i];
+				dc.FillRect(UI::Drawable(0x90000000), b);
+				dc.DrawText(dc.GetTheme().uiFont, labels[i], b.centerX(), b.centerY(), 0xFFFFFFFF, ALIGN_CENTER);
+			}
+		}
 		dc.Flush();
 	}
 

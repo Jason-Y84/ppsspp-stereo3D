@@ -266,6 +266,9 @@ void DevMenuScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		g_Config.bShowImDebugger = !g_Config.bShowImDebugger;
 	});
 
+	// The hunt keys need a keyboard, which phones and tablets don't have.
+	debugGroup->Add(new CheckBox(&g_Config.bShaderHuntButtons, dev->T("Shader hunt buttons")));
+
 	if (WebServerRunning(WebServerFlags::DEBUGGER)) {
 		debugGroup->Add(new Choice(dev->T("Remote debugger"), ImageID("I_NETWORK")))->OnClick.Add([](UI::EventParams &e) {
 			int port = g_Config.iRemoteISOPort;  // Also used for serving a local remote debugger.
