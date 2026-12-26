@@ -250,6 +250,23 @@ StereoOutputLayout GetStereoOutputLayout() {
 
 static void CalculateCardboardEyeRects(const DisplayLayoutConfig &config, const OutputParams &output, FRect *eyes);
 
+// A display that sends one half of the screen to each eye halves the screen itself. A margin along the
+// split puts one eye's copy a little further in than the other's, and what should lie flat on the screen
+// then reads as sunk behind it. So the pair fills the screen along the split: sideways for side-by-side,
+// down the middle for top-and-bottom. The other axis keeps the aspect, so nothing is stretched unless the
+// stretch setting asks for it, and a picture taller than the screen is cropped rather than shrunk.
+static FRect StereoPictureRect(const DisplayLayoutConfig &config, const OutputParams &output, const FRect &frame, float srcW, float srcH, StereoOutputLayout layout) {
+	if (config.bDisplayStretch) {
+		return frame;
+	}
+	if (layout == StereoOutputLayout::TopAndBottom) {
+		const float w = frame.h * (srcW / srcH);
+		return FRect{frame.x + (frame.w - w) * 0.5f, frame.y, w, frame.h};
+	}
+	const float h = frame.w * (srcH / srcW);
+	return FRect{frame.x, frame.y + (frame.h - h) * 0.5f, frame.w, h};
+}
+
 int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, float dpScaleX, float dpScaleY, Bounds *views, bool *keepEyeAspect) {
 	*keepEyeAspect = false;
 	// Cardboard places the two eyes itself, at rects the size and shift settings move, so the UI goes into
@@ -274,7 +291,7 @@ int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams
 	// The same area the game's picture gets (see RunPostshaderPasses), on this output: the pair is letterboxed
 	// at its own shape, so the UI has to be laid out in that rect rather than in the whole frame. Only a
 	// full-width layout gives each half a whole eye; a half-width pair keeps each eye inside 480x272.
-	FRect area = GetScreenFrame(config.bIgnoreScreenInsets, output);
+	FRect area;
 	{
 		float srcW = 480.0f;
 		float srcH = 272.0f;
@@ -287,7 +304,7 @@ int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams
 		}
 		// Same call the mono path makes, so the UI copies land exactly on the halves of the picture and a
 		// touch maps back to the position it would have with no stereo.
-		CalculateDisplayOutputRect(config, &area, srcW, srcH, area, (int)g_display.rotation);
+		area = StereoPictureRect(config, output, GetScreenFrame(config.bIgnoreScreenInsets, output), srcW, srcH, layout);
 	}
 	// The stereo shader puts one eye in each half of that.
 	if (layout == StereoOutputLayout::TopAndBottom) {
@@ -1024,7 +1041,11 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 			srcW *= 2.0f;
 		}
 	}
-	CalculateDisplayOutputRect(config, &rc_, srcW, srcH, frame, uvRotation, output.orientation);
+	if (useStereo && !UseCardboard(config) && GetStereoOutputLayout() != StereoOutputLayout::None) {
+		rc_ = StereoPictureRect(config, output, frame, srcW, srcH, GetStereoOutputLayout());
+	} else {
+		CalculateDisplayOutputRect(config, &rc_, srcW, srcH, frame, uvRotation, output.orientation);
+	}
 
 	// Logged when it changes, to make sense of reports that the stereo output modes don't work.
 	static bool lastStereo = false;
