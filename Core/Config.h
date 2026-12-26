@@ -448,6 +448,10 @@ public:
 	// Convergence plane distance, in the clip w units the vertex shader offsets against (w is the view
 	// distance): the parallax is zero there and grows to fStereoSeparation at infinity.
 	float fStereoConvergence;
+	// Convergence values a bound key cycles through, separated by commas ("3, 4.5, 8"), and which one
+	// came last. The index only says what comes next, so it is not saved.
+	std::string sStereoConvergencePresets;
+	int iStereoConvergencePresetIndex;
 	bool bStereoSwapEyes;
 	// Lay the eyes out at full resolution in one frame (32:9 for side-by-side) rather than
 	// squeezing each into half a normal frame. AR glasses need this.

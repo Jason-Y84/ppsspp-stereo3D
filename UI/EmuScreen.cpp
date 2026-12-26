@@ -867,6 +867,30 @@ void EmuScreen::ProcessQueuedVKeys() {
 	}
 }
 
+// A key bound in the control mapping steps through the convergence values typed into the graphics
+// settings, so the depth can be tuned from inside the game.
+static void CycleStereoConvergencePresets() {
+	std::vector<std::string> parts;
+	SplitString(g_Config.sStereoConvergencePresets, ',', parts, true);
+	std::vector<float> values;
+	for (const std::string &part : parts) {
+		float value = 0.0f;
+		if (sscanf(part.c_str(), "%f", &value) == 1) {
+			values.push_back(value);
+		}
+	}
+	if (values.empty()) {
+		return;
+	}
+	int &index = g_Config.iStereoConvergencePresetIndex;
+	index = (index + 1) % (int)values.size();
+	if (index < 0) {
+		index = 0;
+	}
+	g_Config.fStereoConvergence = values[index];
+	g_OSD.Show(OSDType::MESSAGE_INFO, StringFromFormat("Convergence %.2f", values[index]), "", 1.5f);
+}
+
 // Synchronized processing of virtkeys.
 void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 	auto mc = GetI18NCategory(I18NCat::MAPPABLECONTROLS);
@@ -878,6 +902,12 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 		// running in the background of the menu.
 		if (down) {
 			pauseTrigger_ = true;
+		}
+		break;
+
+	case VIRTKEY_STEREO_PRESET:
+		if (down) {
+			CycleStereoConvergencePresets();
 		}
 		break;
 

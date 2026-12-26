@@ -550,6 +550,7 @@ const KeyMap_IntStrPair psp_button_names[] = {
 	{CTRL_L3, "Dev-kit L3"},
 	{CTRL_R2, "Dev-kit R2"},
 	{CTRL_R3, "Dev-kit R3"},
+	{VIRTKEY_STEREO_PRESET, "Stereo convergence preset"},
 };
 
 // key here can be other things than InputKeyCode.

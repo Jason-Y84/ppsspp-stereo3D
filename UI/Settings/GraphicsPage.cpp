@@ -22,6 +22,8 @@
 
 #include "Common/BitSet.h"
 #include "Common/Data/Text/I18n.h"
+#include "Common/Input/InputState.h"
+#include "Common/Input/KeyCodes.h"
 #include "Common/StringUtils.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/System/Display.h"
@@ -31,6 +33,7 @@
 #include "Common/VR/PPSSPPVR.h"
 #include "Common/UI/PopupScreens.h"
 #include "Common/UI/ScreenManager.h"
+#include "Common/UI/Root.h"
 #include "Common/UI/View.h"
 #include "Core/Config.h"
 #include "Core/ConfigValues.h"
@@ -43,6 +46,148 @@
 #include "UI/MiscScreens.h"
 #include "UI/SettingsPage.h"
 #include "UI/Settings/MainSettingsPages.h"
+
+// The convergence presets are edited on a pad the UI draws itself. A system text field (Android's IME,
+// iOS's keyboard) is a window outside the game's UI, so with the menus drawn once per eye it lands in
+// one eye only. Every key here is an ordinary button, so both eyes get the same pad.
+class ConvergencePresetsScreen : public UI::PopupScreen {
+public:
+	explicit ConvergencePresetsScreen(std::string *value)
+		: PopupScreen(T(I18NCat::GRAPHICS, "Convergence presets")), value_(value), text_(*value) {}
+
+	const char *tag() const override { return "ConvergencePresets"; }
+
+	// Fires once the edit is done and the popup is about to close, so the settings page can put the focus
+	// back on the row that opened it.
+	UI::Event OnClosed;
+
+protected:
+	bool FillVertical() const override { return false; }
+	UI::Size PopupWidth() const override { return 460; }
+	bool ShowButtons() const override { return false; }
+
+	void CreatePopupContents(UI::ViewGroup *parent) override {
+		using namespace UI;
+		auto gr = GetI18NCategory(I18NCat::GRAPHICS);
+		auto di = GetI18NCategory(I18NCat::DIALOG);
+
+		// One tightly spaced column: the field, the pad and the buttons have to be on screen together,
+		// which the popup's own 12 between children does not leave room for on a phone.
+		LinearLayout *content = parent->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+		content->SetSpacing(4.0f);
+
+		// A real text field, like the one in the convergence slider's popup: the caret moves with the d-pad
+		// and a digit can be fixed in place instead of deleting back to it.
+		LinearLayout *row = content->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+		edit_ = new TextEdit(text_, Title(), "2, 4, 8", new LinearLayoutParams(0.0f, 50.0f, 1.0f));
+		edit_->SetMaxLen(64);
+		edit_->SetTextAlign(FLAG_DYNAMIC_ASCII);
+		edit_->OnTextChange.Add([this](EventParams &) { text_ = edit_->GetText(); });
+		row->Add(edit_);
+
+		Button *reset = row->Add(new Button(di->T("Reset"), new LayoutParams(WRAP_CONTENT, 50.0f)));
+		reset->OnClick.Add([this](EventParams &) {
+			text_ = "2, 4, 8";
+			edit_->SetText(text_);
+		});
+
+		content->Add(new TextView(gr->T("Separate the values with commas"), new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(6, 0))));
+
+		// The pad edits the field directly at the caret, like the convergence slider's keypad, so a tap
+		// types even though the tap itself moved the focus onto the key.
+		static const char labels[3][4] = { { '1', '2', '3', '4' }, { '5', '6', '7', '8' }, { '9', '.', '0', ',' } };
+		for (int r = 0; r < 3; r++) {
+			LinearLayout *padRow = content->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+			for (int c = 0; c < 4; c++) {
+				char label[2] = { labels[r][c], 0 };
+				const char ch = labels[r][c];
+				Choice *key = padRow->Add(new Choice(label, new LinearLayoutParams(0.0f, 44.0f, 1.0f)));
+				key->OnClick.Add([this, ch](EventParams &) { AppendChar(ch); });
+			}
+		}
+
+		// The popup's own button row is out of sight below the pad, so the popup carries its own.
+		LinearLayout *actionRow = content->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+		Choice *del = actionRow->Add(new Choice(gr->T("Del"), new LinearLayoutParams(0.0f, 44.0f, 1.2f)));
+		del->OnClick.Add([this](EventParams &) { DeleteChar(); });
+		Choice *clear = actionRow->Add(new Choice(gr->T("Clear"), new LinearLayoutParams(0.0f, 44.0f, 1.2f)));
+		clear->OnClick.Add([this](EventParams &) {
+			text_.clear();
+			edit_->SetText(text_);
+		});
+		Choice *cancel = actionRow->Add(new Choice(di->T("Cancel"), new LinearLayoutParams(0.0f, 44.0f, 1.2f)));
+		cancel->OnClick.Add([this](EventParams &) { TriggerFinish(DR_CANCEL); });
+		Choice *ok = actionRow->Add(new Choice(di->T("OK"), new LinearLayoutParams(0.0f, 44.0f, 1.2f)));
+		ok->OnClick.Add([this](EventParams &) { TriggerFinish(DR_OK); });
+	}
+
+	// The pad and the gamepad's face button edit the field directly, so they work whether or not the
+	// field itself has the focus.
+	bool key(const KeyInput &key) override {
+		if ((key.flags & KeyInputFlags::DOWN) == 0) {
+			return PopupScreen::key(key);
+		}
+		if (key.keyCode >= NKCODE_0 && key.keyCode <= NKCODE_9) {
+			AppendChar('0' + (key.keyCode - NKCODE_0));
+			return true;
+		}
+		// Xbox X, Switch Y and the PlayStation square all arrive as the same code.
+		if (key.keyCode == NKCODE_BUTTON_X) {
+			DeleteChar();
+			return true;
+		}
+		if (key.keyCode == NKCODE_BUTTON_L1) {
+			MoveCaret(-1);
+			return true;
+		}
+		if (key.keyCode == NKCODE_BUTTON_R1) {
+			MoveCaret(1);
+			return true;
+		}
+		return PopupScreen::key(key);
+	}
+
+	void OnCompleted(DialogResult result) override {
+		if (result == DR_OK) {
+			*value_ = text_;
+		}
+		UI::EventParams e{};
+		OnClosed.Trigger(e);
+	}
+
+private:
+	void AppendChar(char c) {
+		if (!edit_) {
+			return;
+		}
+		char s[2] = { c, 0 };
+		edit_->InsertAtCaret(s);
+		text_ = edit_->GetText();
+	}
+
+	void DeleteChar() {
+		if (!edit_) {
+			return;
+		}
+		edit_->Backspace();
+		text_ = edit_->GetText();
+	}
+
+	void MoveCaret(int delta) {
+		if (!edit_) {
+			return;
+		}
+		if (delta < 0) {
+			edit_->MoveLeft();
+		} else {
+			edit_->MoveRight();
+		}
+	}
+
+	std::string *value_;
+	std::string text_;
+	UI::TextEdit *edit_ = nullptr;
+};
 
 static bool UsingHardwareTextureScaling() {
 	return g_Config.bTexHardwareScaling && (GetGPUBackend() == GPUBackend::VULKAN || GetGPUBackend() == GPUBackend::METAL) && !g_Config.bSoftwareRendering;
@@ -321,6 +466,25 @@ void BuildGraphicsSettings(SettingsPage *page) {
 		}
 		page->Setting(&g_Config.fStereoSeparation).EnabledFunc(stereoWanted);
 		page->Setting(&g_Config.fStereoConvergence).EnabledFunc(stereoWanted);
+		// A gamepad key bound in the control mapping cycles these, for tuning convergence from inside the
+		// game without leaving it.
+		page->Custom({ I18NCat::GRAPHICS, "Convergence presets" }, [host](UI::ViewGroup *parent) -> UI::View * {
+			auto gr = GetI18NCategory(I18NCat::GRAPHICS);
+			ChoiceWithValueDisplay *presets = parent->Add(new ChoiceWithValueDisplay(&g_Config.sStereoConvergencePresets, gr->T("Convergence presets"), I18NCat::GRAPHICS));
+			presets->OnClick.Add([host, presets](UI::EventParams &) {
+				// A screen change drops the focus, and the page would then focus its first row. Put it back
+				// on the row this was opened from, so the player continues where they were.
+				const bool hadFocus = presets->HasFocus();
+				ConvergencePresetsScreen *pad = new ConvergencePresetsScreen(&g_Config.sStereoConvergencePresets);
+				pad->OnClosed.Add([presets, hadFocus](UI::EventParams &) {
+					if (hadFocus) {
+						UI::SetFocusedView(presets, UI::FocusFlags::CAUSE_SCREEN_CHANGE);
+					}
+				});
+				host->PageScreenManager()->push(pad);
+			});
+			return presets;
+		}).EnabledFunc(stereoWanted);
 		page->Setting(&g_Config.bStereoSwapEyes).Enabled(&g_Config.bStereoRendering);
 		// Global, and left enabled so it can be turned on before stereo is, in the main menu.
 		page->Setting(&g_Config.bStereoUI);
