@@ -560,6 +560,13 @@ void PopupSliderChoice::HandleClick(EventParams &e) {
 		popupScreen->SetNegativeDisable(negativeLabel_);
 	popupScreen->RestrictChoices(fixedChoices_, numFixedChoices_);
 	popupScreen->OnChange.Handle(this, &PopupSliderChoice::HandleChange);
+	// A screen change drops the focus, so the row that opened this has to take it back when the popup
+	// closes, whether or not the value was changed.
+	popupScreen->OnClosed.Add([this](EventParams &) {
+		if (restoreFocus_) {
+			SetFocusedView(this, FocusFlags::CAUSE_SCREEN_CHANGE);
+		}
+	});
 	if (e.v)
 		popupScreen->SetPopupOrigin(e.v);
 	screenManager_->push(popupScreen);
@@ -628,6 +635,13 @@ void PopupSliderChoiceFloat::HandleClick(EventParams &e) {
 
 	SliderFloatPopupScreen *popupScreen = new SliderFloatPopupScreen(value_, minValue_, maxValue_, defaultValue_, ChopTitle(text_), step_, units_, liveUpdate_);
 	popupScreen->OnChange.Handle(this, &PopupSliderChoiceFloat::HandleChange);
+	// A screen change drops the focus, so the row that opened this has to take it back when the popup
+	// closes, whether or not the value was changed.
+	popupScreen->OnClosed.Add([this](EventParams &) {
+		if (restoreFocus_) {
+			SetFocusedView(this, FocusFlags::CAUSE_SCREEN_CHANGE);
+		}
+	});
 	popupScreen->SetHasDropShadow(hasDropShadow_);
 	if (e.v)
 		popupScreen->SetPopupOrigin(e.v);
@@ -893,6 +907,8 @@ void SliderPopupScreen::OnCompleted(DialogResult result) {
 		e.a = *value_;
 		OnChange.Trigger(e);
 	}
+	EventParams closed{};
+	OnClosed.Trigger(closed);
 }
 
 void SliderFloatPopupScreen::OnCompleted(DialogResult result) {
@@ -906,6 +922,8 @@ void SliderFloatPopupScreen::OnCompleted(DialogResult result) {
 	} else {
 		*value_ = originalValue_;
 	}
+	EventParams closed{};
+	OnClosed.Trigger(closed);
 }
 
 // General utility, if you don't want to use a choice with a string.

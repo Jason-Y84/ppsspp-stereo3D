@@ -134,6 +134,9 @@ private:
 	int uiStereoViews_ = 1;
 	Bounds uiViewBounds_[2];
 	Bounds uiPictureBounds_;
+	// The view that had the focus when a dialog opened. A dialog drops the focus, and the screen below
+	// would then focus its first row instead of the one the dialog was opened from.
+	UI::View *focusBeforeDialog_ = nullptr;
 	bool uiViewKeepAspect_ = false;
 	bool uiAnaglyph_ = false;
 

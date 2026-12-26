@@ -180,6 +180,8 @@ public:
 	const char *tag() const override { return "SliderPopup"; }
 
 	Event OnChange;
+	// Fires when the popup closes, changed value or not, so the row that opened it can take the focus back.
+	Event OnClosed;
 
 protected:
 	bool EnterTriggersDefault() const override { return false; }
@@ -219,6 +221,8 @@ public:
 	const char *tag() const override { return "SliderFloatPopup"; }
 
 	Event OnChange;
+	// Fires when the popup closes, changed value or not, so the row that opened it can take the focus back.
+	Event OnClosed;
 
 protected:
 	bool EnterTriggersDefault() const override { return false; }

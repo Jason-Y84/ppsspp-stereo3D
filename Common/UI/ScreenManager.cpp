@@ -601,6 +601,11 @@ void ScreenManager::push(Screen *screen, int layerFlags) {
 		layerFlags |= LAYER_TRANSPARENT;
 	}
 
+	// A transparent layer is a dialog: it takes the focus while it is open, so remember where the focus
+	// was and hand it back to the screen below when the dialog closes.
+	if (!stack_.empty() && (layerFlags & LAYER_TRANSPARENT)) {
+		focusBeforeDialog_ = UI::GetFocusedView();
+	}
 	// Release touches and unfocus.
 	UI::SetFocusedView(nullptr, UI::FocusFlags::CAUSE_SCREEN_CHANGE);
 
@@ -701,6 +706,12 @@ void ScreenManager::processFinishDialog() {
 
 		if (erased && !stack_.empty()) {
 			stack_.back().screen->focusChanged(ScreenFocusChange::FOCUS_BECAME_TOP);
+		}
+		if (focusBeforeDialog_) {
+			if (erased && !stack_.empty()) {
+				UI::SetFocusedView(focusBeforeDialog_, UI::FocusFlags::CAUSE_SCREEN_CHANGE);
+			}
+			focusBeforeDialog_ = nullptr;
 		}
 
 		if (!caller) {
