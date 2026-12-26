@@ -103,14 +103,13 @@ void ScreenManager::ProcessInputEvent(const QueuedEvent &event) {
 	case QueuedEventType::TOUCH:
 	{
 		TouchInput touch = event.touch;
-		// With the UI drawn once per eye, either copy works: map the touch back through the placement of the
-		// copy it landed in, which is the coordinate space the UI is laid out in.
-		if (uiStereoViews_ > 1 && !(touch.flags & TouchInputFlags::RELEASE_ALL)) {
-			// Either eye's half, which for top-and-bottom is the lower one rather than the right one.
-			const bool inSecond = touch.x >= uiViewBounds_[1].x && touch.y >= uiViewBounds_[1].y;
-			const Bounds content = UIViewContent(inSecond ? 1 : 0);
-			touch.x = (touch.x - content.x) * g_display.dp_xres / content.w;
-			touch.y = (touch.y - content.y) * g_display.dp_yres / content.h;
+		// A display that combines the two eyes (a lenticular screen, a headset) shows each menu item
+		// exactly where it is with no stereo, so a touch is mapped through the picture's own rect rather
+		// than through the half of it that the tapped eye's copy was drawn in. Otherwise a tap has to be
+		// moved towards the middle of its half to land on the item it looks like it is on.
+		if (uiStereoViews_ > 1 && !(touch.flags & TouchInputFlags::RELEASE_ALL) && uiPictureBounds_.w > 1.0f && uiPictureBounds_.h > 1.0f) {
+			touch.x = (touch.x - uiPictureBounds_.x) * g_display.dp_xres / uiPictureBounds_.w;
+			touch.y = (touch.y - uiPictureBounds_.y) * g_display.dp_yres / uiPictureBounds_.h;
 		}
 		// Send release all events to every screen layer.
 		if (touch.flags & TouchInputFlags::RELEASE_ALL) {

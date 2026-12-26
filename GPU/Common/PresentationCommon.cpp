@@ -271,8 +271,24 @@ int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams
 	if (layout == StereoOutputLayout::None) {
 		return 1;
 	}
-	// The same area the game's picture gets (see RunPostshaderPasses), on this output.
+	// The same area the game's picture gets (see RunPostshaderPasses), on this output: the pair is letterboxed
+	// at its own shape, so the UI has to be laid out in that rect rather than in the whole frame. Only a
+	// full-width layout gives each half a whole eye; a half-width pair keeps each eye inside 480x272.
 	FRect area = GetScreenFrame(config.bIgnoreScreenInsets, output);
+	{
+		float srcW = 480.0f;
+		float srcH = 272.0f;
+		if (g_Config.bStereoFullWidth || g_Config.sStereoToMonoShader == "SideBySideFull") {
+			if (layout == StereoOutputLayout::TopAndBottom) {
+				srcH *= 2.0f;
+			} else {
+				srcW *= 2.0f;
+			}
+		}
+		// Same call the mono path makes, so the UI copies land exactly on the halves of the picture and a
+		// touch maps back to the position it would have with no stereo.
+		CalculateDisplayOutputRect(config, &area, srcW, srcH, area, (int)g_display.rotation);
+	}
 	// The stereo shader puts one eye in each half of that.
 	if (layout == StereoOutputLayout::TopAndBottom) {
 		const float halfHeight = area.h * 0.5f;
@@ -990,18 +1006,25 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	// Full-width stereo gives each eye the whole output: one eye per half, with no letterbox inside the
 	// half. AR glasses take each half as the complete image for that eye, so anything less leaves the
 	// picture floating in the middle of the eye. An output that takes the game from the primary always
-	// gets that layout, and so does a side-by-side or top-and-bottom pair, since those are only ever read
-	// by a display that takes one half per eye; the setting decides it for the combining shaders. Cardboard
-	// has no halves to fill (its eye rects are set by its own settings), so it keeps the letterboxed
-	// picture the same size it has without stereo.
-	bool fullWidthStereo = useStereo && !UseCardboard(config) && (g_Config.bStereoFullWidth || hasOutputOverride_ || GetStereoOutputLayout() != StereoOutputLayout::None);
+	// gets that layout, and so does the full-width side-by-side shader. A half-width side-by-side or
+	// top-and-bottom pair is the opposite: each eye is squeezed into its half of a 480x272 picture, which
+	// is what a TV or a photo viewer expects. Cardboard has no halves to fill (its eye rects are set by
+	// its own settings), so it keeps the letterboxed picture the same size it has without stereo.
+	bool fullWidthStereo = useStereo && !UseCardboard(config) &&
+		(g_Config.bStereoFullWidth || hasOutputOverride_ || g_Config.sStereoToMonoShader == "SideBySideFull");
 	float srcW = 480.0f;
 	float srcH = 272.0f;
 	if (fullWidthStereo) {
-		rc_ = frame;
-	} else {
-		CalculateDisplayOutputRect(config, &rc_, srcW, srcH, frame, uvRotation, output.orientation);
+		// A screen that is not two 16:9 halves side by side (a phone, a tablet) would stretch each eye to fill
+		// its half, so the pair is laid out at its own shape and letterboxed instead. On an output that is
+		// about 2x16:9 wide (AR glasses) this still fills the output, which is what they expect.
+		if (GetStereoOutputLayout() == StereoOutputLayout::TopAndBottom) {
+			srcH *= 2.0f;
+		} else if (GetStereoOutputLayout() == StereoOutputLayout::SideBySide) {
+			srcW *= 2.0f;
+		}
 	}
+	CalculateDisplayOutputRect(config, &rc_, srcW, srcH, frame, uvRotation, output.orientation);
 
 	// Logged when it changes, to make sense of reports that the stereo output modes don't work.
 	static bool lastStereo = false;

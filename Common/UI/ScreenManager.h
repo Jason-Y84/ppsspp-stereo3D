@@ -60,6 +60,10 @@ public:
 		uiViewKeepAspect_ = keepEyeAspect;
 	}
 	int UIStereoViews() const { return uiStereoViews_; }
+	// The rect the game picture is drawn in, in dp. The UI is laid out on it, and touch is mapped back
+	// through it, so a tap lands where it would with no stereo: a display that combines the two eyes (a
+	// lenticular screen, a headset) shows the menus in that same place.
+	void SetUIPictureBounds(const Bounds &picture) { uiPictureBounds_ = picture; }
 	const Bounds &GetUIViewBounds(int view) const { return uiViewBounds_[view]; }
 	// An anaglyph output combines the eyes into one picture, so its two views are the same area and only
 	// the colour channels and the small parallax shift differ. Set with the views, and only then used.
@@ -129,6 +133,7 @@ private:
 	Draw::DrawContext *draw_ = nullptr;
 	int uiStereoViews_ = 1;
 	Bounds uiViewBounds_[2];
+	Bounds uiPictureBounds_;
 	bool uiViewKeepAspect_ = false;
 	bool uiAnaglyph_ = false;
 

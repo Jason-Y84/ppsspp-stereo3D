@@ -1397,9 +1397,19 @@ static void LogStereoUIViews(int views, const Bounds &view0, bool keepEyeAspect)
 // game picture has there, so the UI matches it whether the game is laid out full-width or not. A combining
 // stereo shader (anaglyph) is one picture that both eyes read, so there is nothing to split: it keeps the
 // single copy, drawn through that colour split, which is what *anaglyph reports.
-static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph, bool *keepAspect) {
+static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph, bool *keepAspect, Bounds *picture) {
 	*anaglyph = false;
 	*keepAspect = false;
+	const DisplayLayoutConfig &config = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
+	// The rect the picture is drawn in: what the UI is laid out on, and what a touch is mapped through,
+	// so tapping a menu item lands where it does with no stereo.
+	{
+		const FRect frame = GetScreenFrame(config.bIgnoreScreenInsets, PrimaryOutputParams(g_display.pixel_xres, g_display.pixel_yres));
+		FRect rect;
+		CalculateDisplayOutputRect(config, &rect, 480.0f, 272.0f, frame, (int)g_display.rotation);
+		*picture = Bounds(rect.x * g_display.dpi_scale_x, rect.y * g_display.dpi_scale_y,
+			rect.w * g_display.dpi_scale_x, rect.h * g_display.dpi_scale_y);
+	}
 	if (IsVREnabled()) {
 		// The big screen's pair is one layer with each eye's picture in half of it, so the UI follows the
 		// split the phone's stereo output makes: one copy squeezed into each half, over that eye's picture.
@@ -1435,9 +1445,7 @@ static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph, boo
 		return 1;
 	}
 
-	// The part of the output the game picture gets, in pixels: the whole screen with the stereo output laid
-	// out full-width, and otherwise where the PSP's 480x272 goes, exactly as the presentation works it out.
-	const DisplayLayoutConfig &config = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
+	// Where each eye's copy of the UI goes, in dp.
 	Bounds eyes[2];
 	bool keepEyeAspect = false;
 	const int views = CalculateStereoUIViews(config, PrimaryOutputParams(g_display.pixel_xres, g_display.pixel_yres),
@@ -1551,11 +1559,12 @@ void NativeFrame(GraphicsContext *graphicsContext) {
 	g_draw->BeginFrame(debugFlags);
 
 	// Stereoscopic output puts one eye's image in each half of the output, so the UI follows it.
-	Bounds view0, view1;
+	Bounds view0, view1, picture;
 	bool anaglyph;
 	bool keepAspect;
-	const int views = StereoscopicUIViews(&view0, &view1, &anaglyph, &keepAspect);
+	const int views = StereoscopicUIViews(&view0, &view1, &anaglyph, &keepAspect, &picture);
 	g_screenManager->SetUIStereoViews(views, view0, view1, keepAspect);
+	g_screenManager->SetUIPictureBounds(picture);
 	g_screenManager->SetUIAnaglyph(anaglyph);
 
 	g_screenManager->ProcessScreenSwitches();
