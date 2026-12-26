@@ -108,9 +108,9 @@ protected:
 
 		// The popup's own button row is out of sight below the pad, so the popup carries its own.
 		LinearLayout *actionRow = content->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
-		Choice *del = actionRow->Add(new Choice(gr->T("Del"), new LinearLayoutParams(0.0f, 44.0f, 1.2f)));
+		Choice *del = actionRow->Add(new Choice(di->T("Delete"), new LinearLayoutParams(0.0f, 44.0f, 1.2f)));
 		del->OnClick.Add([this](EventParams &) { DeleteChar(); });
-		Choice *clear = actionRow->Add(new Choice(gr->T("Clear"), new LinearLayoutParams(0.0f, 44.0f, 1.2f)));
+		Choice *clear = actionRow->Add(new Choice(di->T("Clear"), new LinearLayoutParams(0.0f, 44.0f, 1.2f)));
 		clear->OnClick.Add([this](EventParams &) {
 			text_.clear();
 			edit_->SetText(text_);

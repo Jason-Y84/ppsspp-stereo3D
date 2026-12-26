@@ -888,7 +888,8 @@ static void CycleStereoConvergencePresets() {
 		index = 0;
 	}
 	g_Config.fStereoConvergence = values[index];
-	g_OSD.Show(OSDType::MESSAGE_INFO, StringFromFormat("Convergence %.2f", values[index]), "", 1.5f);
+	auto gr = GetI18NCategory(I18NCat::GRAPHICS);
+	g_OSD.Show(OSDType::MESSAGE_INFO, StringFromFormat("%s %.2f", gr->T("Stereo convergence"), values[index]), "", 1.5f);
 }
 
 // Synchronized processing of virtkeys.
