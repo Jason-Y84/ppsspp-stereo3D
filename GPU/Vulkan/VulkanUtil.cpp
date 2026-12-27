@@ -24,9 +24,11 @@
 #include "Core/FrameTiming.h"
 #include "GPU/Vulkan/VulkanUtil.h"
 
-// Disable this on x64 android, causes problems.
-
-#if defined(_DEBUG) && !(PPSSPP_PLATFORM(ANDROID) && PPSSPP_ARCH(AMD64))
+// Disable this on Android. Debug builds are what this fork ships there, and loading the validation
+// layers breaks some of the drivers they run on: on the Pico 4 (Adreno 650, driver 0682.0, Android 10)
+// the render thread crashes in vkResetCommandPool and the destructor in vkDestroyCommandPool, before
+// the welcome screen. x64 Android had problems with it too.
+#if defined(_DEBUG) && !PPSSPP_PLATFORM(ANDROID)
 static constexpr bool g_Validate = true;
 #else
 static constexpr bool g_Validate = false;
