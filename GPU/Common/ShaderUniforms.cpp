@@ -286,13 +286,13 @@ void VRUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr, uint64_t dirtyUniforms)
 }
 
 bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTransform, bool psWantsStereo, bool vsWantsStereo, bool psWantsFlat) {
-	// Leave 2D and orthographic projection alone, like Dolphin does. For a perspective projection both
-	// clip z and clip w depend on view z; an orthographic one puts the depth in w's place instead, and
-	// through mode has neither. Which slot holds which coefficient depends on how the game built the
-	// matrix (the PSP stores row-vector, a 4x4 built for OpenGL is transposed), so this looks for the
-	// two coefficients rather than assuming one arrangement.
+	// Leave 2D and orthographic projection alone, like Dolphin does. What decides it is the coefficient
+	// that turns view z into clip w: it is zero for an orthographic matrix and for through mode, and
+	// non-zero exactly where the picture has a depth to offset against. The z constant term is not part
+	// of it - a lighting or particle pass that writes no depth often flattens z with it, and those draws
+	// have a real w and real parallax, so requiring it left every one of them at screen depth.
 	const float *m = gstate.projMatrix;
-	const bool perspective = fabsf(m[14]) > 1e-6f && fabsf(m[11]) > 1e-6f;
+	const bool perspective = fabsf(m[14]) > 1e-6f;
 	if (hwTransform && perspective) {
 		// The scene's own transform, kept so a draw following the picture's depth can turn the depth
 		// buffer value back into the clip w it offsets by. The last perspective draw of the frame is
@@ -330,9 +330,15 @@ bool StereoUpdateUniforms(UB_VS_VR *vr, uint64_t vsId, uint64_t fsId, bool hwTra
 	// aimed at. It needs the depth of the picture, which is why it only applies where that depth can be
 	// folded into the convergence term: a software transform draw's own w is 1 in through mode.
 	const bool sigWantsDepth = ShaderHunt::PsSigWantsDepth(vsId, fsId, sig);
-	const bool softwareInScene = !hwTransform && psWantsStereo;
+	// A draw the CPU transformed keeps that transform's w in the vertex data, and w is 1 only in through
+	// mode, where the vertices are already screen coordinates. So a software draw that is not through is
+	// geometry like any other, and the projection says whether there is a depth to offset against - the
+	// same test the hardware path uses. Requiring the pixel shader to opt in left every fog, light and
+	// particle pass that the game transforms itself at screen depth.
+	const bool softwareInScene = !hwTransform && (psWantsStereo || (!gstate.isModeThrough() && perspective));
 	const bool wantsOffset = !(psWantsFlat || ShaderHunt::PsSigFlat(vsId, fsId, sig)) && (sigWantsStereo || sigWantsDepth || vsWantsStereo || (hwTransform ? (perspective || psWantsStereo) : softwareInScene));
 	const float sep = wantsOffset ? cfgSep : 0.0f;
+
 	// A draw picked out by hand where its own w says nothing about depth (through mode's w is 1, and a
 	// scene-sized convergence against it inverts the offset) gets one separation towards the far plane
 	// instead: conv = 0 makes the depth term 1 wherever it sits.
