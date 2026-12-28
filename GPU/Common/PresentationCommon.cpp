@@ -1567,8 +1567,7 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 	// only one eye in it, so it cannot be split, but dropping the whole output to one unsplit image
 	// leaves each eye looking at half a picture. Show the one picture inside each eye instead.
 	const bool monoStereo = WantStereoPresentation() && !useStereo && !vrStereo && !stereoPostShader &&
-		GetStereoOutputLayout() != StereoOutputLayout::None && (srcFramebuffer_ || srcTexture_) &&
-		(int)g_display.rotation == 0;
+		GetStereoOutputLayout() != StereoOutputLayout::None && (srcFramebuffer_ || srcTexture_);
 	static bool lastMonoStereo = false;
 	if (monoStereo != lastMonoStereo) {
 		lastMonoStereo = monoStereo;
@@ -1676,7 +1675,9 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 			draw_->Draw(4, 0);
 		}
 	} else if (monoStereo) {
-		// Same quad, drawn once per eye: the viewport puts the whole picture in each half.
+		// Same quad, drawn once per eye: the viewport puts the whole picture in each half. The halves are
+		// split in the output, which is what the stereo shaders do too, so a rotated surface keeps its
+		// layout: the rotation turns the picture inside the half, not the pair.
 		const bool topAndBottom = GetStereoOutputLayout() == StereoOutputLayout::TopAndBottom;
 		for (int eye = 0; eye < 2; ++eye) {
 			if (topAndBottom) {
