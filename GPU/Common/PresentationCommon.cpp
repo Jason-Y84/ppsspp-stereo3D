@@ -389,6 +389,33 @@ static float GetShaderSettingValue(const ShaderInfo *shaderInfo, int i, const ch
 	return shaderInfo->settings[i].value;
 }
 
+// Temporary: the lenticular panel's lens pitch, slant, phase and eye shift describe the glass, and are being
+// fitted on the device, so the shader's defaults stay authoritative (a value stored by an earlier attempt
+// would otherwise win) and the letterbox taps move these.
+static bool lenticularCalibrated = false;
+static float lenticularValues[4];
+
+void LenticularCalibrateStep(int setting, float step) {
+	if (setting < 0 || setting > 3) {
+		return;
+	}
+	lenticularValues[setting] += step;
+}
+
+const float *LenticularCalibrateValues() {
+	return lenticularValues;
+}
+
+static void LenticularCalibrateApply(const ShaderInfo *shaderInfo, float *setting) {
+	if (!lenticularCalibrated) {
+		for (int i = 0; i < 4; i++) {
+			lenticularValues[i] = shaderInfo->settings[i].value;
+		}
+		lenticularCalibrated = true;
+	}
+	memcpy(setting, lenticularValues, sizeof(lenticularValues));
+}
+
 void PresentationCommon::CalculatePostShaderUniforms(int bufferWidth, int bufferHeight, int targetWidth, int targetHeight, const ShaderInfo *shaderInfo, PostShaderUniforms *uniforms) const {
 	float u_delta = 1.0f / bufferWidth;
 	float v_delta = 1.0f / bufferHeight;
@@ -418,6 +445,9 @@ void PresentationCommon::CalculatePostShaderUniforms(int bufferWidth, int buffer
 	uniforms->setting[1] = GetShaderSettingValue(shaderInfo, 1, "SettingCurrentValue2");
 	uniforms->setting[2] = GetShaderSettingValue(shaderInfo, 2, "SettingCurrentValue3");
 	uniforms->setting[3] = GetShaderSettingValue(shaderInfo, 3, "SettingCurrentValue4");
+	if (shaderInfo->section == "Lenticular" || shaderInfo->section == "LenticularTest") {
+		LenticularCalibrateApply(shaderInfo, uniforms->setting);
+	}
 }
 
 static std::string ReadShaderSrc(const Path &filename) {

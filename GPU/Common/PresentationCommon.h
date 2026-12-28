@@ -95,6 +95,10 @@ StereoOutputLayout GetStereoOutputLayout();
 // in two along that axis, in dp (pixels times the dp scale). Returns 2, or 1 for a combining shader, whose
 // pair is one picture and keeps a single copy of the UI.
 int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, float dpScaleX, float dpScaleY, Bounds *views, bool *keepEyeAspect);
+// Lenticular panel calibration, temporary: the lens numbers belong to the glass, so the shader defaults are
+// fitted live from the letterbox taps and a value stored by an earlier attempt does not override them.
+void LenticularCalibrateStep(int setting, float step);
+const float *LenticularCalibrateValues();
 
 namespace Draw {
 class Buffer;

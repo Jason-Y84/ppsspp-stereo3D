@@ -1886,29 +1886,19 @@ static bool LenticularCalibrationTouch(const TouchInput &touch) {
 	int setting = 0;
 	float step = 0.0f;
 	if (touch.y < bounds.y + bar) {
-		setting = 1;
+		setting = 0;
 		step = down ? -0.0005f : 0.0005f;
 	} else if (touch.y > bounds.y + bounds.h - bar) {
-		setting = 3;
-		step = down ? -0.02f : 0.02f;
+		setting = 2;
+		step = down ? -0.05f : 0.05f;
 	} else {
 		return false;
 	}
-	const std::string key = StringFromFormat("%sSettingCurrentValue%d", info->section.c_str(), setting);
-	if (g_Config.mPostShaderSetting.find(key) == g_Config.mPostShaderSetting.end()) {
-		g_Config.mPostShaderSetting[key] = info->settings[setting - 1].value;
-	}
-	float &value = g_Config.mPostShaderSetting[key];
-	const float low = setting == 1 ? 3.0f : 0.0f;
-	value = clamp_value(value + step, low, 5.0f);
+	LenticularCalibrateStep(setting, step);
 
-	const auto current = [info](int i) {
-		const std::string k = StringFromFormat("%sSettingCurrentValue%d", info->section.c_str(), i);
-		auto it = g_Config.mPostShaderSetting.find(k);
-		return it != g_Config.mPostShaderSetting.end() ? it->second : info->settings[i - 1].value;
-	};
-	g_OSD.Show(OSDType::MESSAGE_INFO, StringFromFormat("pitch %.4f  slant %.5f  phase %.2f  shift %.1f  (bar %.0f)",
-		current(1), current(2), current(3), current(4), bar), "", 3.0f);
+	const float *values = LenticularCalibrateValues();
+	g_OSD.Show(OSDType::MESSAGE_INFO, StringFromFormat("pitch %.4f  slant %.5f  phase %.2f  shift %.1f  (bars %.0f)",
+		values[0], values[1], values[2], values[3], bar), "", 3.0f);
 	return true;
 }
 
