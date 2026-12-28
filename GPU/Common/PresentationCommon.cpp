@@ -393,8 +393,9 @@ static float GetShaderSettingValue(const ShaderInfo *shaderInfo, int i, const ch
 // Temporary: the lenticular panel's lens pitch, slant, phase and eye shift describe the glass, and are being
 // fitted on the device, so the shader's defaults stay authoritative (a value stored by an earlier attempt
 // would otherwise win) and the letterbox taps move these.
-static bool lenticularCalibrated = false;
+static std::string lenticularSeededFor;
 static bool lenticularSweeping = false;
+static int lenticularSweepTarget = 2;
 static float lenticularValues[4];
 
 void LenticularCalibrateStep(int setting, float step) {
@@ -412,6 +413,15 @@ bool LenticularCalibrateSweepFrame() {
 	if (!lenticularSweeping) {
 		return false;
 	}
+	if (lenticularSweepTarget == 0) {
+		// The stripe tests sweep the stripe period instead: where it matches the lens pitch the whole panel
+		// goes one flat tone, which measures the pitch rather than guessing it.
+		lenticularValues[0] += 0.002f;
+		if (lenticularValues[0] > 5.0f) {
+			lenticularValues[0] = 3.0f;
+		}
+		return true;
+	}
 	// A whole lens period takes about eight seconds, slow enough to stop on the phase where the panel
 	// separates the eyes, and to read the number off once stopped.
 	const float pitch = lenticularValues[0] > 0.0f ? lenticularValues[0] : 3.7885f;
@@ -422,16 +432,26 @@ bool LenticularCalibrateSweepFrame() {
 	return true;
 }
 
+int LenticularCalibrateSweepTarget() {
+	return lenticularSweepTarget;
+}
+
 const float *LenticularCalibrateValues() {
 	return lenticularValues;
 }
 
 static void LenticularCalibrateApply(const ShaderInfo *shaderInfo, float *setting) {
-	if (!lenticularCalibrated) {
+	if (lenticularSeededFor != shaderInfo->section) {
+		// Each shader has its own defaults, so they are taken per section: seeding once for all of them let a
+		// section without settings leave the pitch at zero, which divided the weave away.
 		for (int i = 0; i < 4; i++) {
 			lenticularValues[i] = shaderInfo->settings[i].value;
 		}
-		lenticularCalibrated = true;
+		lenticularSeededFor = shaderInfo->section;
+		lenticularSweepTarget = shaderInfo->section.find("Stripes") != std::string::npos ? 0 : 2;
+		if (lenticularValues[0] <= 0.0f) {
+			lenticularValues[0] = 3.7885f;
+		}
 	}
 	memcpy(setting, lenticularValues, sizeof(lenticularValues));
 }
@@ -465,7 +485,8 @@ void PresentationCommon::CalculatePostShaderUniforms(int bufferWidth, int buffer
 	uniforms->setting[1] = GetShaderSettingValue(shaderInfo, 1, "SettingCurrentValue2");
 	uniforms->setting[2] = GetShaderSettingValue(shaderInfo, 2, "SettingCurrentValue3");
 	uniforms->setting[3] = GetShaderSettingValue(shaderInfo, 3, "SettingCurrentValue4");
-	if (shaderInfo->section == "Lenticular" || shaderInfo->section == "LenticularTest" || shaderInfo->section == "LenticularDiff") {
+	if (shaderInfo->section == "Lenticular" || shaderInfo->section == "LenticularTest" || shaderInfo->section == "LenticularDiff" ||
+		shaderInfo->section == "LenticularStripesX" || shaderInfo->section == "LenticularStripesY") {
 		LenticularCalibrateApply(shaderInfo, uniforms->setting);
 	}
 }

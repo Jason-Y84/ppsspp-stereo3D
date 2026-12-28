@@ -100,6 +100,7 @@ int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams
 void LenticularCalibrateStep(int setting, float step);
 void LenticularCalibrateToggleSweep();
 bool LenticularCalibrateSweepFrame();
+int LenticularCalibrateSweepTarget();
 const float *LenticularCalibrateValues();
 
 namespace Draw {

@@ -1481,8 +1481,9 @@ void NativeFrame(GraphicsContext *graphicsContext) {
 		static int sweepFrames = 0;
 		if ((sweepFrames++ & 7) == 0) {
 			const float *values = LenticularCalibrateValues();
-			g_OSD.Show(OSDType::MESSAGE_INFO, StringFromFormat("sweeping  phase %.3f  pitch %.4f  slant %.5f",
-				values[2], values[0], values[1]), "", 1.0f);
+			const int target = LenticularCalibrateSweepTarget();
+			g_OSD.Show(OSDType::MESSAGE_INFO, StringFromFormat("sweeping %s %.4f  (pitch %.4f  phase %.3f)",
+				target == 0 ? "stripe period" : "phase", values[target], values[0], values[2]), "", 1.0f);
 		}
 	}
 
