@@ -239,11 +239,15 @@ StereoOutputLayout GetStereoOutputLayout() {
 	// has to fill the output. The mono-combining shaders keep the letterbox, so the pair stays inside the
 	// 480x272 picture for someone looking at a normal monitor. Full-width SBS is the same layout, only with
 	// each eye keeping the output's whole width, which VR is what can give it.
-	if (g_Config.sStereoToMonoShader == "SideBySide" || g_Config.sStereoToMonoShader == "SideBySideFull") {
+	if (g_Config.sStereoToMonoShader == "SideBySide" || g_Config.sStereoToMonoShader == "SideBySideFull" || g_Config.sStereoToMonoShader == "SideBySideTest") {
 		return StereoOutputLayout::SideBySide;
 	}
 	if (g_Config.sStereoToMonoShader == "TopAndBottom") {
 		return StereoOutputLayout::TopAndBottom;
+	}
+	// A naked-eye panel takes both eyes in one picture, woven per subpixel, so neither half means anything.
+	if (g_Config.sStereoToMonoShader == "Lenticular" || g_Config.sStereoToMonoShader == "LenticularTest") {
+		return StereoOutputLayout::Lenticular;
 	}
 	return StereoOutputLayout::None;
 }
@@ -258,6 +262,12 @@ static void CalculateCardboardEyeRects(const DisplayLayoutConfig &config, const 
 static FRect StereoPictureRect(const DisplayLayoutConfig &config, const OutputParams &output, const FRect &frame, float srcW, float srcH, StereoOutputLayout layout) {
 	if (config.bDisplayStretch) {
 		return frame;
+	}
+	// The weave is made from the whole picture, and both eyes fill the same rect, so there is nothing to
+	// split. It keeps the game's shape (the same fit side-by-side gets), and the panel weaves the bars too.
+	if (layout == StereoOutputLayout::Lenticular) {
+		const float h = frame.w * (srcH / srcW);
+		return FRect{frame.x, frame.y + (frame.h - h) * 0.5f, frame.w, h};
 	}
 	if (layout == StereoOutputLayout::TopAndBottom) {
 		const float w = frame.h * (srcW / srcH);
@@ -286,6 +296,13 @@ int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams
 	// single copy, laid out on the whole output the way it is without stereo. Split in two, each half would
 	// hold a squeezed copy of the UI over one picture.
 	if (layout == StereoOutputLayout::None) {
+		return 1;
+	}
+	// A woven panel shows one full-width picture, exactly as it does without stereo, so the UI keeps its
+	// single copy on the whole output. Its two eye samples agree, which puts it on the panel's surface.
+	if (layout == StereoOutputLayout::Lenticular) {
+		const FRect frame = GetScreenFrame(config.bIgnoreScreenInsets, output);
+		views[0] = Bounds(frame.x * dpScaleX, frame.y * dpScaleY, frame.w * dpScaleX, frame.h * dpScaleY);
 		return 1;
 	}
 	// The same area the game's picture gets (see RunPostshaderPasses), on this output: the pair is letterboxed
@@ -1085,6 +1102,7 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	// which the per-eye chain needs. It runs the combining shader only, without the post shader.
 	stereoPostShader_ = useStereo && GetStereoOutputLayout() != StereoOutputLayout::None && usePostShader_ &&
 		previousFramebuffers_.empty() && !UseCardboard(config) && !ShaderLanguageIsOpenGL(lang_) &&
+		GetStereoOutputLayout() != StereoOutputLayout::Lenticular &&
 		!(flags & (OutputFlags::RB_SWIZZLE | OutputFlags::NO_POST_SHADER));
 	FRect eyeRects[2];
 	if (stereoPostShader_) {
@@ -1567,7 +1585,8 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 	// only one eye in it, so it cannot be split, but dropping the whole output to one unsplit image
 	// leaves each eye looking at half a picture. Show the one picture inside each eye instead.
 	const bool monoStereo = WantStereoPresentation() && !useStereo && !vrStereo && !stereoPostShader &&
-		GetStereoOutputLayout() != StereoOutputLayout::None && (srcFramebuffer_ || srcTexture_);
+		GetStereoOutputLayout() != StereoOutputLayout::None && GetStereoOutputLayout() != StereoOutputLayout::Lenticular &&
+		(srcFramebuffer_ || srcTexture_);
 	static bool lastMonoStereo = false;
 	if (monoStereo != lastMonoStereo) {
 		lastMonoStereo = monoStereo;
@@ -1675,16 +1694,25 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 			draw_->Draw(4, 0);
 		}
 	} else if (monoStereo) {
-		// Same quad, drawn once per eye: the viewport puts the whole picture in each half. The halves are
-		// split in the output, which is what the stereo shaders do too, so a rotated surface keeps its
-		// layout: the rotation turns the picture inside the half, not the pair.
-		const bool topAndBottom = GetStereoOutputLayout() == StereoOutputLayout::TopAndBottom;
+		// Same quad, drawn once per eye. The half goes into the matrix and not the viewport: the quad is
+		// rotated by output.rotMatrix inside the shader, so a half-width viewport halves the wrong axis
+		// once the surface is rotated, and the part it leaves uncovered keeps the frame before it.
+		// The matrix multiplies the position from the left, so this half transform is applied before the
+		// rotation and a rotated surface needs the other axis.
+		const bool rotSwap = output.rotation == DisplayRotation::ROTATE_90 || output.rotation == DisplayRotation::ROTATE_270;
+		const bool topAndBottom = (GetStereoOutputLayout() == StereoOutputLayout::TopAndBottom) != rotSwap;
+		setViewport(0.0f, 0.0f, (float)output.pixelWidth, (float)output.pixelHeight);
 		for (int eye = 0; eye < 2; ++eye) {
+			Lin::Matrix4x4 toHalf = output.rotMatrix;
+			const float side = eye == 0 ? -1.0f : 1.0f;
 			if (topAndBottom) {
-				setViewport(0.0f, eye == 0 ? 0.0f : output.pixelHeight * 0.5f, (float)output.pixelWidth, output.pixelHeight * 0.5f);
+				toHalf.translateAndScale(Lin::Vec3(0.0f, side * 0.5f, 0.0f), Lin::Vec3(1.0f, 0.5f, 1.0f));
 			} else {
-				setViewport(eye == 0 ? 0.0f : output.pixelWidth * 0.5f, 0.0f, output.pixelWidth * 0.5f, (float)output.pixelHeight);
+				toHalf.translateAndScale(Lin::Vec3(side * 0.5f, 0.0f, 0.0f), Lin::Vec3(0.5f, 1.0f, 1.0f));
 			}
+			Draw::VsTexColUB ub{};
+			memcpy(ub.WorldViewProj, toHalf.m, sizeof(ub.WorldViewProj));
+			draw_->UpdateDynamicUniformBuffer(&ub, sizeof(ub));
 			draw_->Draw(4, 0);
 		}
 	} else {

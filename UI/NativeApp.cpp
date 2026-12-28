@@ -134,6 +134,7 @@
 #include "Core/TiltEventProcessor.h"
 
 #include "GPU/GPUCommon.h"
+#include "GPU/Common/PostShader.h"
 #include "GPU/Common/PresentationCommon.h"
 #include "UI/ImDebugger/ImDebugger.h"
 #include "UI/AudioCommon.h"
@@ -1858,6 +1859,59 @@ bool NativeIsAtTopLevel() {
 	return g_screenManager->IsTopScreenTopLevel();
 }
 
+// The lens pitch and phase are properties of the panel's lens array, and the profile's numbers are fitted
+// per panel, so they have to be steppable while the game runs and while the eyes are where they will be
+// when playing. The letterbox bars above and below the picture are the one part of the screen the game
+// never sees (the PSP has no touch screen), so a tap there steps a parameter instead of reaching the PSP.
+// Left half steps down, right half up: the top bar the lens pitch, the bottom bar the phase.
+static bool LenticularCalibrationTouch(const TouchInput &touch) {
+	if (!(touch.flags & TouchInputFlags::DOWN)) {
+		return false;
+	}
+	if (GetUIState() != UISTATE_INGAME || GetStereoOutputLayout() != StereoOutputLayout::Lenticular) {
+		return false;
+	}
+	const ShaderInfo *info = GetPostShaderInfo(g_Config.sStereoToMonoShader);
+	if (!info) {
+		return false;
+	}
+	const Bounds bounds = g_screenManager->getUIContext()->GetBounds();
+	// The picture fills the width and keeps 480:272, which leaves a bar top and bottom on this panel.
+	const float pictureHeight = bounds.w * (272.0f / 480.0f);
+	const float bar = (bounds.h - pictureHeight) * 0.5f;
+	if (bar < 24.0f) {
+		return false;
+	}
+	const bool down = touch.x < bounds.x + bounds.w * 0.5f;
+	int setting = 0;
+	float step = 0.0f;
+	if (touch.y < bounds.y + bar) {
+		setting = 1;
+		step = down ? -0.0005f : 0.0005f;
+	} else if (touch.y > bounds.y + bounds.h - bar) {
+		setting = 3;
+		step = down ? -0.02f : 0.02f;
+	} else {
+		return false;
+	}
+	const std::string key = StringFromFormat("%sSettingCurrentValue%d", info->section.c_str(), setting);
+	if (g_Config.mPostShaderSetting.find(key) == g_Config.mPostShaderSetting.end()) {
+		g_Config.mPostShaderSetting[key] = info->settings[setting - 1].value;
+	}
+	float &value = g_Config.mPostShaderSetting[key];
+	const float low = setting == 1 ? 3.0f : 0.0f;
+	value = clamp_value(value + step, low, 5.0f);
+
+	const auto current = [info](int i) {
+		const std::string k = StringFromFormat("%sSettingCurrentValue%d", info->section.c_str(), i);
+		auto it = g_Config.mPostShaderSetting.find(k);
+		return it != g_Config.mPostShaderSetting.end() ? it->second : info->settings[i - 1].value;
+	};
+	g_OSD.Show(OSDType::MESSAGE_INFO, StringFromFormat("pitch %.4f  slant %.5f  phase %.2f  shift %.1f  (bar %.0f)",
+		current(1), current(2), current(3), current(4), bar), "", 3.0f);
+	return true;
+}
+
 void NativeTouch(const TouchInput &touch) {
 	if (!g_screenManager) {
 		return;
@@ -1866,6 +1920,10 @@ void NativeTouch(const TouchInput &touch) {
 	// Brute force prevent NaNs from getting into the UI system.
 	// Don't think this is actually necessary in practice.
 	if (my_isnan(touch.x) || my_isnan(touch.y)) {
+		return;
+	}
+
+	if (LenticularCalibrationTouch(touch)) {
 		return;
 	}
 
