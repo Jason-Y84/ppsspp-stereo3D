@@ -246,7 +246,8 @@ StereoOutputLayout GetStereoOutputLayout() {
 		return StereoOutputLayout::TopAndBottom;
 	}
 	// A naked-eye panel takes both eyes in one picture, woven per subpixel, so neither half means anything.
-	if (g_Config.sStereoToMonoShader == "Lenticular" || g_Config.sStereoToMonoShader == "LenticularTest") {
+	if (g_Config.sStereoToMonoShader == "Lenticular" || g_Config.sStereoToMonoShader == "LenticularTest" || g_Config.sStereoToMonoShader == "LenticularDiff" ||
+		g_Config.sStereoToMonoShader == "LenticularStripesX" || g_Config.sStereoToMonoShader == "LenticularStripesY") {
 		return StereoOutputLayout::Lenticular;
 	}
 	return StereoOutputLayout::None;
@@ -464,7 +465,7 @@ void PresentationCommon::CalculatePostShaderUniforms(int bufferWidth, int buffer
 	uniforms->setting[1] = GetShaderSettingValue(shaderInfo, 1, "SettingCurrentValue2");
 	uniforms->setting[2] = GetShaderSettingValue(shaderInfo, 2, "SettingCurrentValue3");
 	uniforms->setting[3] = GetShaderSettingValue(shaderInfo, 3, "SettingCurrentValue4");
-	if (shaderInfo->section == "Lenticular" || shaderInfo->section == "LenticularTest") {
+	if (shaderInfo->section == "Lenticular" || shaderInfo->section == "LenticularTest" || shaderInfo->section == "LenticularDiff") {
 		LenticularCalibrateApply(shaderInfo, uniforms->setting);
 	}
 }
