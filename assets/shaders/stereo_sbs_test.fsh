@@ -3,6 +3,7 @@
 // can be read back from a screenshot and compared with ours.
 
 uniform vec4 u_uvRange;
+varying vec2 v_texcoord0;
 
 void main() {
 	vec2 range = u_uvRange.zw - u_uvRange.xy;

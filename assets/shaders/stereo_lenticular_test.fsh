@@ -6,6 +6,7 @@
 uniform vec4 u_setting;     // x: lens pitch in px, y: slant per row in px, z: phase in px, w: eye shift in px
 uniform vec4 u_uvRange;
 uniform vec2 u_pixelDelta;
+varying vec2 v_texcoord0;
 
 void main() {
 	vec2 range = u_uvRange.zw - u_uvRange.xy;
