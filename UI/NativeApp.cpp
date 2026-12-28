@@ -1475,6 +1475,17 @@ void NativeFrame(GraphicsContext *graphicsContext) {
 
 	double startTime = time_now_d();
 
+	// Lenticular panel calibration: the phase sweeps slowly while it is switched on, so it can be stopped
+	// on the phase where the panel separates the eyes. Temporary.
+	if (GetUIState() == UISTATE_INGAME && LenticularCalibrateSweepFrame()) {
+		static int sweepFrames = 0;
+		if ((sweepFrames++ & 7) == 0) {
+			const float *values = LenticularCalibrateValues();
+			g_OSD.Show(OSDType::MESSAGE_INFO, StringFromFormat("sweeping  phase %.3f  pitch %.4f  slant %.5f",
+				values[2], values[0], values[1]), "", 1.0f);
+		}
+	}
+
 	// --screenshot-save: one screenshot of the window's contents, then exit.
 	// With a game, the delay counts from when it's ready instead of from the first frame.
 	if (g_cmdLineOptions.screenshotFilenameSave.has_value()) {
@@ -1883,22 +1894,27 @@ static bool LenticularCalibrationTouch(const TouchInput &touch) {
 		return false;
 	}
 	const bool down = touch.x < bounds.x + bounds.w * 0.5f;
-	int setting = 0;
-	float step = 0.0f;
 	if (touch.y < bounds.y + bar) {
-		setting = 0;
-		step = down ? -0.0005f : 0.0005f;
+		LenticularCalibrateStep(0, down ? -0.0005f : 0.0005f);
 	} else if (touch.y > bounds.y + bounds.h - bar) {
-		setting = 2;
-		step = down ? -0.05f : 0.05f;
+		// The middle third starts and stops a slow sweep of the phase, which is the one number that cannot
+		// be fitted off the device: it is a whole lens period wide, and half a period of error is exactly
+		// the phase where each eye sees half of the other's columns.
+		const float third = bounds.w / 3.0f;
+		if (touch.x < bounds.x + third) {
+			LenticularCalibrateStep(2, -0.02f);
+		} else if (touch.x > bounds.x + 2.0f * third) {
+			LenticularCalibrateStep(2, 0.02f);
+		} else {
+			LenticularCalibrateToggleSweep();
+		}
 	} else {
 		return false;
 	}
-	LenticularCalibrateStep(setting, step);
 
 	const float *values = LenticularCalibrateValues();
-	g_OSD.Show(OSDType::MESSAGE_INFO, StringFromFormat("pitch %.4f  slant %.5f  phase %.2f  shift %.1f  (bars %.0f)",
-		values[0], values[1], values[2], values[3], bar), "", 3.0f);
+	g_OSD.Show(OSDType::MESSAGE_INFO, StringFromFormat("pitch %.4f  slant %.5f  phase %.3f  shift %.1f",
+		values[0], values[1], values[2], values[3]), "", 3.0f);
 	return true;
 }
 

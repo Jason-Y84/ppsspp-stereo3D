@@ -393,6 +393,7 @@ static float GetShaderSettingValue(const ShaderInfo *shaderInfo, int i, const ch
 // fitted on the device, so the shader's defaults stay authoritative (a value stored by an earlier attempt
 // would otherwise win) and the letterbox taps move these.
 static bool lenticularCalibrated = false;
+static bool lenticularSweeping = false;
 static float lenticularValues[4];
 
 void LenticularCalibrateStep(int setting, float step) {
@@ -400,6 +401,24 @@ void LenticularCalibrateStep(int setting, float step) {
 		return;
 	}
 	lenticularValues[setting] += step;
+}
+
+void LenticularCalibrateToggleSweep() {
+	lenticularSweeping = !lenticularSweeping;
+}
+
+bool LenticularCalibrateSweepFrame() {
+	if (!lenticularSweeping) {
+		return false;
+	}
+	// A whole lens period takes about eight seconds, slow enough to stop on the phase where the panel
+	// separates the eyes, and to read the number off once stopped.
+	const float pitch = lenticularValues[0] > 0.0f ? lenticularValues[0] : 3.7885f;
+	lenticularValues[2] += 0.008f;
+	if (lenticularValues[2] >= pitch) {
+		lenticularValues[2] -= pitch;
+	}
+	return true;
 }
 
 const float *LenticularCalibrateValues() {

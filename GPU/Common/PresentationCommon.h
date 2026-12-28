@@ -98,6 +98,8 @@ int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams
 // Lenticular panel calibration, temporary: the lens numbers belong to the glass, so the shader defaults are
 // fitted live from the letterbox taps and a value stored by an earlier attempt does not override them.
 void LenticularCalibrateStep(int setting, float step);
+void LenticularCalibrateToggleSweep();
+bool LenticularCalibrateSweepFrame();
 const float *LenticularCalibrateValues();
 
 namespace Draw {
