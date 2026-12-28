@@ -34,12 +34,11 @@ void main() {
 	vec2 panel = vec2(uv.x * panelWidth - 0.5, (panelHeight - pictureSize.y) * 0.5 + uv.y * pictureSize.y - 0.5);
 
 	float phi = u_setting.z + u_setting.y * panel.y + u_setting.w;
-	// Each channel sits a third of a pixel further right, so where one eye's column begins and ends falls
-	// inside a pixel for two subpixels of the six.
-	vec3 across = mod(panel.x - phi + vec3(0.0, 1.0, 2.0) * (1.0 / 3.0), u_setting.x);
-	vec3 onLeft = vec3(1.0, 1.0, 1.0) - step(vec3(EYE_WIDTH, EYE_WIDTH, EYE_WIDTH), across);
-	vec3 onRight = step(vec3(EYE_WIDTH, EYE_WIDTH, EYE_WIDTH), across) *
-		(vec3(1.0, 1.0, 1.0) - step(vec3(EYE_WIDTH + EYE_RUN, EYE_WIDTH + EYE_RUN, EYE_WIDTH + EYE_RUN), across));
+	// A whole pixel is shown to one eye: the lens magnifies a single column to the eye, so splitting a
+	// pixel between the eyes would only put the other eye's picture in columns it looks through.
+	float phase = mod(panel.x - phi, u_setting.x);
+	float onLeft = 1.0 - step(EYE_WIDTH, phase);
+	float onRight = step(EYE_WIDTH, phase) * (1.0 - step(EYE_WIDTH + EYE_RUN, phase));
 
 	gl_FragColor.rgb = left * onLeft + right * onRight;
 	gl_FragColor.a = 1.0;
