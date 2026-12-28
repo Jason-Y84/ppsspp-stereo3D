@@ -36,6 +36,8 @@ import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.StrictMode;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.InputType;
@@ -372,25 +374,77 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		this.shortcutParam = ((shortcutParam == null) ? "" : shortcutParam);
 	}
 
+	// Whether this path is a storage root of its own that we can read: not the primary storage, mounted,
+	// and readable by this app.
+	private static boolean isUsableStorageRoot(final String path, final String primaryRoot) {
+		if (path == null || path.equalsIgnoreCase(primaryRoot)) {
+			return false;
+		}
+		File dir = new File(path);
+		if (!dir.canRead()) {
+			return false;
+		}
+		return dir.getTotalSpace() > 0;
+	}
+
+	private static void addStorageRoot(ArrayList<String> result, final String path, final String primaryRoot, final String source) {
+		if (path == null || result.contains(path)) {
+			return;
+		}
+		if (isUsableStorageRoot(path, primaryRoot)) {
+			Log.i(TAG, "Storage root from " + source + ": " + path);
+			result.add(path);
+		}
+	}
+
 	// Unofficial hacks to get a list of SD cards that are not the main "external storage".
 	private static ArrayList<String> getSdCardPaths(final Context context) {
 		ArrayList<String> result = new ArrayList<>();
-		File[] externalFilesDirs = context.getExternalFilesDirs(null);
 		String primaryRoot = Environment.getExternalStorageDirectory().getAbsolutePath();
 
+		// A USB drive is not necessarily registered as one of this app's external storage volumes, which is
+		// all getExternalFilesDirs() reports, so ask StorageManager for every mounted volume as well. PICO
+		// OS mounts USB drives this way, and the OpenXR build never saw them.
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+			StorageManager storageManager = (StorageManager)context.getSystemService(Context.STORAGE_SERVICE);
+			if (storageManager != null) {
+				for (StorageVolume volume : storageManager.getStorageVolumes()) {
+					if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+						File dir = volume.getDirectory();
+						if (dir != null) {
+							addStorageRoot(result, dir.getAbsolutePath(), primaryRoot, "StorageManager");
+						}
+					}
+					// getDirectory() is API 30, but the volume's uuid gives the same mount point on older ones.
+					String uuid = volume.getUuid();
+					if (uuid != null) {
+						addStorageRoot(result, "/storage/" + uuid, primaryRoot, "volume uuid");
+					}
+				}
+			}
+		}
+
+		File[] externalFilesDirs = context.getExternalFilesDirs(null);
 		if (externalFilesDirs != null) {
 			for (File dir : externalFilesDirs) {
 				// getExternalFilesDirs() can return a non-null path for a card slot with no
 				// media inserted, so make sure it's actually mounted before trusting it.
 				if (dir != null && Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState(dir))) {
 					String root = getRootOfInnerSdCardFolder(dir);
-					if (root != null && !root.equalsIgnoreCase(primaryRoot)) {
-						if (!result.contains(root)) {
-							Log.i(TAG, "SD card found: " + root);
-							result.add(root);
-						}
-					}
+					addStorageRoot(result, root, primaryRoot, "external files dir");
 				}
+			}
+		}
+
+		// Last resort for mounts that StorageManager does not list at all.
+		File[] mounts = new File("/storage").listFiles();
+		if (mounts != null) {
+			for (File mount : mounts) {
+				String name = mount.getName();
+				if (name.equals("emulated") || name.equals("self")) {
+					continue;
+				}
+				addStorageRoot(result, mount.getAbsolutePath(), primaryRoot, "/storage");
 			}
 		}
 
