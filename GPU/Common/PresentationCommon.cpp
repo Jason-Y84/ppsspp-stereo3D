@@ -1562,6 +1562,19 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 
 	Draw::Pipeline *pipeline = (outputFlags_ & OutputFlags::RB_SWIZZLE) ? texColorRBSwizzle_ : texColor_;
 
+	// A cutscene or a video can arrive as a single picture while stereo output is on: a framebuffer our
+	// renderer filled with one layer, or an image read straight from RAM. At that point the source has
+	// only one eye in it, so it cannot be split, but dropping the whole output to one unsplit image
+	// leaves each eye looking at half a picture. Show the one picture inside each eye instead.
+	const bool monoStereo = WantStereoPresentation() && !useStereo && !vrStereo && !stereoPostShader &&
+		GetStereoOutputLayout() != StereoOutputLayout::None && (srcFramebuffer_ || srcTexture_) &&
+		(int)g_display.rotation == 0;
+	static bool lastMonoStereo = false;
+	if (monoStereo != lastMonoStereo) {
+		lastMonoStereo = monoStereo;
+		INFO_LOG(Log::G3D, "Stereo output: showing a one-eye picture (%s, %d layer(s)) in each eye", srcTexture_ ? "from RAM" : "framebuffer", srcFramebuffer_ ? srcFramebuffer_->Layers() : 0);
+	}
+
 	// Cardboard gives each eye its own viewport, so it samples that eye's layer of the pair instead of
 	// using the side-by-side shader, whose halves only line up with a split of one picture.
 	CardboardSettings cardboardSettings;
@@ -1659,6 +1672,17 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 				// left eye and the headset showed the same 2D picture twice.
 				BindSource(0, false, eye);
 				BindSource(1, false, eye);
+			}
+			draw_->Draw(4, 0);
+		}
+	} else if (monoStereo) {
+		// Same quad, drawn once per eye: the viewport puts the whole picture in each half.
+		const bool topAndBottom = GetStereoOutputLayout() == StereoOutputLayout::TopAndBottom;
+		for (int eye = 0; eye < 2; ++eye) {
+			if (topAndBottom) {
+				setViewport(0.0f, eye == 0 ? 0.0f : output.pixelHeight * 0.5f, (float)output.pixelWidth, output.pixelHeight * 0.5f);
+			} else {
+				setViewport(eye == 0 ? 0.0f : output.pixelWidth * 0.5f, 0.0f, output.pixelWidth * 0.5f, (float)output.pixelHeight);
 			}
 			draw_->Draw(4, 0);
 		}
