@@ -478,10 +478,8 @@ void LogoScreen::DrawForeground(UIContext &dc) {
 	auto gr = GetI18NCategory(I18NCat::GRAPHICS);
 	char temp[256];
 
-	const float startY = bounds.centerY() - 70;
+	const float startY = bounds.centerY() - 110;
 
-	// Manually formatting UTF-8 is fun.  \xXX doesn't work everywhere.
-	snprintf(temp, sizeof(temp), "%s Henrik Rydg%c%crd", cr->T_cstr("created", "Created by"), 0xC3, 0xA5);
 	if (System_GetPropertyBool(SYSPROP_APP_GOLD)) {
 		UI::DrawIconShine(dc, Bounds::FromCenter(bounds.centerX() - 125, startY, 60.0f), 0.7f, true);
 		dc.Draw()->DrawImage(ImageID("I_ICON_GOLD"), bounds.centerX() - 125, startY, 1.2f, 0xFFFFFFFF, ALIGN_CENTER);
@@ -491,10 +489,15 @@ void LogoScreen::DrawForeground(UIContext &dc) {
 	dc.Draw()->DrawImage(ImageID("I_LOGO"), bounds.centerX() + 45, startY, 1.5f, 0xFFFFFFFF, ALIGN_CENTER);
 	//dc.Draw()->DrawTextShadow(UBUNTU48, "PPSSPP", bounds.w / 2, bounds.h / 2 - 30, textColor, ALIGN_CENTER);
 	dc.SetFontScale(1.0f, 1.0f);
-	dc.DrawText(dc.GetTheme().uiFont, temp, bounds.centerX(), startY + 70, textColor, ALIGN_CENTER);
-	dc.DrawText(dc.GetTheme().uiFont, cr->T_cstr("license", "Free Software under GPL 2.0+"), bounds.centerX(), startY + 110, textColor, ALIGN_CENTER);
-
-	dc.DrawText(dc.GetTheme().uiFont, "www.ppsspp.org", bounds.centerX(), startY + 160, textColor, ALIGN_CENTER);
+	dc.DrawText(dc.GetTheme().uiFont, cr->T_cstr("ForkTitle", "PPSSPP Stereo3D"), bounds.centerX(), startY + 70, textColor, ALIGN_CENTER);
+	snprintf(temp, sizeof(temp), "%s %s", cr->T_cstr("ForkAuthorLabel", "Fork author:"), cr->T_cstr("ForkAuthor", "OldGamerKun"));
+	dc.DrawText(dc.GetTheme().uiFont, temp, bounds.centerX(), startY + 102, textColor, ALIGN_CENTER);
+	// Manually formatting UTF-8 is fun.  \xXX doesn't work everywhere.
+	snprintf(temp, sizeof(temp), "%s Henrik Rydg%c%crd", cr->T_cstr("UpstreamAuthorLabel", "Upstream author:"), 0xC3, 0xA5);
+	dc.DrawText(dc.GetTheme().uiFont, temp, bounds.centerX(), startY + 134, textColor, ALIGN_CENTER);
+	dc.DrawText(dc.GetTheme().uiFont, cr->T_cstr("license", "Free Software under GPL 2.0+"), bounds.centerX(), startY + 170, textColor, ALIGN_CENTER);
+	dc.DrawText(dc.GetTheme().uiFont, "github.com/Jason-Y84/ppsspp-stereo3D", bounds.centerX(), startY + 202, textColor, ALIGN_CENTER);
+	dc.DrawText(dc.GetTheme().uiFont, "www.ppsspp.org", bounds.centerX(), startY + 234, textColor, ALIGN_CENTER);
 
 #if !PPSSPP_PLATFORM(UWP) || defined(_DEBUG)
 	// Draw the graphics API, except on UWP where it's always D3D11
@@ -504,7 +507,7 @@ void LogoScreen::DrawForeground(UIContext &dc) {
 	// Add some emoji for testing.
 	apiName += CodepointToUTF8(0x1F41B) + CodepointToUTF8(0x1F41C) + CodepointToUTF8(0x1F914);
 #endif
-	dc.DrawText(dc.GetTheme().uiFont, apiName, bounds.centerX(), startY + 200, textColor, ALIGN_CENTER);
+	dc.DrawText(dc.GetTheme().uiFont, apiName, bounds.centerX(), startY + 266, textColor, ALIGN_CENTER);
 #endif
 
 	dc.Flush();
