@@ -163,3 +163,6 @@ docs/ios-stereo.md
 
 # The agent rules for this fork stay local; they are not something to publish.
 AGENTS.md
+
+# The fork's release key never goes in the repository (see AGENTS.md); only the debug key is tracked.
+*.jks

@@ -85,19 +85,36 @@ protobuf {
 	}
 }
 
+// The fork ships its debug and optimized builds, so when a release key is passed in
+// (-PRELEASE_STORE_FILE, -PRELEASE_STORE_PASSWORD, -PRELEASE_KEY_ALIAS, -PRELEASE_KEY_PASSWORD) those two are
+// signed with it as well: an install then keeps one signature whatever variant it came from, and a release
+// build signed with the same key upgrades over them. Without the key they fall back to the debug key that
+// lives in this directory, which is what a plain local build has always used.
+val releaseStoreFile = project.findProperty("RELEASE_STORE_FILE") as String?
+
 android {
 	flavorDimensions.add("variant")
 	namespace = "org.ppsspp.ppsspp"
 	signingConfigs {
 		getByName("debug") {
-			storeFile = file("debug.keystore")
+			storeFile = file(releaseStoreFile ?: "debug.keystore")
+			if (releaseStoreFile != null) {
+				storePassword = project.property("RELEASE_STORE_PASSWORD") as String
+				keyAlias = project.property("RELEASE_KEY_ALIAS") as String
+				keyPassword = project.property("RELEASE_KEY_PASSWORD") as String
+			}
 		}
 		create("optimized") {
-			storeFile = file("debug.keystore")
+			storeFile = file(releaseStoreFile ?: "debug.keystore")
+			if (releaseStoreFile != null) {
+				storePassword = project.property("RELEASE_STORE_PASSWORD") as String
+				keyAlias = project.property("RELEASE_KEY_ALIAS") as String
+				keyPassword = project.property("RELEASE_KEY_PASSWORD") as String
+			}
 		}
-		if (project.hasProperty("RELEASE_STORE_FILE")) {
+		if (releaseStoreFile != null) {
 			create("release") {
-				storeFile = file(project.property("RELEASE_STORE_FILE") as String)
+				storeFile = file(releaseStoreFile)
 				storePassword = project.property("RELEASE_STORE_PASSWORD") as String
 				keyAlias = project.property("RELEASE_KEY_ALIAS") as String
 				keyPassword = project.property("RELEASE_KEY_PASSWORD") as String
