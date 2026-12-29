@@ -210,7 +210,10 @@ android {
 	productFlavors {
 		create("normal") {
 			isDefault = true
-			applicationId = "org.ppsspp.ppsspp"
+			// Our own id, so this fork installs next to the upstream PPSSPP instead of replacing it. The
+			// namespace stays org.ppsspp.ppsspp: it names the Java package that the JNI entry points are
+			// declared under, and only the installed identity has to differ.
+			applicationId = "com.jasony84.ppsspp3d"
 			dimension = "variant"
 			externalNativeBuild {
 				cmake {
@@ -270,7 +273,7 @@ android {
 			}
 		}
 		create("vr") {
-			applicationId = "org.ppsspp.ppssppvr"
+			applicationId = "com.jasony84.ppssppvr3d"
 			dimension = "variant"
 			targetSdk = 29  // To avoid scoped storage, which doesn't work properly on Oculus
 			externalNativeBuild {
