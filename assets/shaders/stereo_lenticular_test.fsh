@@ -1,15 +1,12 @@
 // Test pattern for the lenticular weave: the left eye is pure red and the right eye pure blue, whatever
 // the game draws, so a screenshot can be compared with the panel's own weave image without the game's
-// content in the way. The weave itself is the same as stereo_lenticular.fsh, so what this shows is what
-// that one does.
+// content in the way. The weave itself is the same as stereo_lenticular.fsh (each eye on for half the lens
+// period), so what this shows is what that one does.
 
 uniform vec4 u_setting;     // x: lens pitch in px, y: slant per row in px, z: phase in px, w: eye shift in px
 uniform vec4 u_uvRange;
 uniform vec2 u_pixelDelta;
 varying vec2 v_texcoord0;
-
-const float EYE_WIDTH = 1.0;
-const float EYE_RUN = 0.9;
 
 void main() {
 	vec2 range = u_uvRange.zw - u_uvRange.xy;
@@ -21,9 +18,8 @@ void main() {
 
 	float phi = u_setting.z + u_setting.y * panel.y + u_setting.w;
 	float phase = mod(panel.x - phi, u_setting.x);
-	float onLeft = 1.0 - step(EYE_WIDTH, phase);
-	float onRight = step(EYE_WIDTH, phase) * (1.0 - step(EYE_WIDTH + EYE_RUN, phase));
+	float onLeft = 1.0 - step(u_setting.x * 0.5, phase);
 
-	gl_FragColor.rgb = vec3(1.0, 0.0, 0.0) * onLeft + vec3(0.0, 0.0, 1.0) * onRight;
+	gl_FragColor.rgb = vec3(1.0, 0.0, 0.0) * onLeft + vec3(0.0, 0.0, 1.0) * (1.0 - onLeft);
 	gl_FragColor.a = 1.0;
 }
