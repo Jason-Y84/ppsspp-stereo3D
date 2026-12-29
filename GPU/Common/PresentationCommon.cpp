@@ -245,11 +245,6 @@ StereoOutputLayout GetStereoOutputLayout() {
 	if (g_Config.sStereoToMonoShader == "TopAndBottom") {
 		return StereoOutputLayout::TopAndBottom;
 	}
-	// A naked-eye panel takes both eyes in one picture, woven per subpixel, so neither half means anything.
-	if (g_Config.sStereoToMonoShader == "Lenticular" || g_Config.sStereoToMonoShader == "LenticularTest" || g_Config.sStereoToMonoShader == "LenticularDiff" ||
-		g_Config.sStereoToMonoShader == "LenticularStripesX" || g_Config.sStereoToMonoShader == "LenticularStripesY") {
-		return StereoOutputLayout::Lenticular;
-	}
 	return StereoOutputLayout::None;
 }
 
@@ -266,10 +261,6 @@ static FRect StereoPictureRect(const DisplayLayoutConfig &config, const OutputPa
 	}
 	// The weave is made from the whole picture, and both eyes fill the same rect, so there is nothing to
 	// split. It keeps the game's shape (the same fit side-by-side gets), and the panel weaves the bars too.
-	if (layout == StereoOutputLayout::Lenticular) {
-		const float h = frame.w * (srcH / srcW);
-		return FRect{frame.x, frame.y + (frame.h - h) * 0.5f, frame.w, h};
-	}
 	if (layout == StereoOutputLayout::TopAndBottom) {
 		const float w = frame.h * (srcW / srcH);
 		return FRect{frame.x + (frame.w - w) * 0.5f, frame.y, w, frame.h};
@@ -277,7 +268,6 @@ static FRect StereoPictureRect(const DisplayLayoutConfig &config, const OutputPa
 	const float h = frame.w * (srcH / srcW);
 	return FRect{frame.x, frame.y + (frame.h - h) * 0.5f, frame.w, h};
 }
-
 int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, float dpScaleX, float dpScaleY, Bounds *views, bool *keepEyeAspect) {
 	*keepEyeAspect = false;
 	// Cardboard places the two eyes itself, at rects the size and shift settings move, so the UI goes into
@@ -297,13 +287,6 @@ int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams
 	// single copy, laid out on the whole output the way it is without stereo. Split in two, each half would
 	// hold a squeezed copy of the UI over one picture.
 	if (layout == StereoOutputLayout::None) {
-		return 1;
-	}
-	// A woven panel shows one full-width picture, exactly as it does without stereo, so the UI keeps its
-	// single copy on the whole output. Its two eye samples agree, which puts it on the panel's surface.
-	if (layout == StereoOutputLayout::Lenticular) {
-		const FRect frame = GetScreenFrame(config.bIgnoreScreenInsets, output);
-		views[0] = Bounds(frame.x * dpScaleX, frame.y * dpScaleY, frame.w * dpScaleX, frame.h * dpScaleY);
 		return 1;
 	}
 	// The same area the game's picture gets (see RunPostshaderPasses), on this output: the pair is letterboxed
@@ -390,96 +373,6 @@ static float GetShaderSettingValue(const ShaderInfo *shaderInfo, int i, const ch
 	return shaderInfo->settings[i].value;
 }
 
-// Temporary: the lenticular panel's lens pitch, slant, phase and eye shift describe the glass, and are being
-// fitted on the device, so the shader's defaults stay authoritative (a value stored by an earlier attempt
-// would otherwise win) and the letterbox taps move these.
-static bool lenticularSeeded = false;
-static bool lenticularSweeping = false;
-static int lenticularSweepTarget = 2;
-static float lenticularValues[4];
-
-void LenticularCalibrateStep(int setting, float step) {
-	if (setting < 0 || setting > 3) {
-		return;
-	}
-	lenticularValues[setting] += step;
-}
-
-void LenticularCalibrateCycleTarget() {
-	lenticularSweepTarget = (lenticularSweepTarget + 1) % 3;
-}
-
-const char *LenticularCalibrateTargetName() {
-	if (lenticularSweepTarget == 0) {
-		return "sweeping lens pitch";
-	}
-	if (lenticularSweepTarget == 1) {
-		return "sweeping slant";
-	}
-	return "sweeping phase";
-}
-
-void LenticularCalibrateToggleSweep() {
-	lenticularSweeping = !lenticularSweeping;
-}
-
-bool LenticularCalibrateSweepFrame() {
-	if (!lenticularSweeping) {
-		return false;
-	}
-	if (lenticularSweepTarget == 0) {
-		// The stripe tests sweep the stripe period instead: where it matches the lens pitch the whole panel
-		// goes one flat tone, which measures the pitch rather than guessing it.
-		lenticularValues[0] += 0.0004f;
-		if (lenticularValues[0] > 6.0f) {
-			lenticularValues[0] = 2.0f;
-		}
-		return true;
-	}
-	if (lenticularSweepTarget == 1) {
-		// The slant is a whole lens period over about a hundred rows, and a wrong one leaves the picture banded
-		// from top to bottom: the bands close up where it matches.
-		lenticularValues[1] += 0.0004f;
-		if (lenticularValues[1] > 0.2f) {
-			lenticularValues[1] = -0.2f;
-		}
-		return true;
-	}
-	// A whole lens period takes about eight seconds, slow enough to stop on the phase where the panel
-	// separates the eyes, and to read the number off once stopped.
-	const float pitch = lenticularValues[0] > 0.0f ? lenticularValues[0] : 4.0f;
-	lenticularValues[2] += 0.008f;
-	if (lenticularValues[2] >= pitch) {
-		lenticularValues[2] -= pitch;
-	}
-	return true;
-}
-
-int LenticularCalibrateSweepTarget() {
-	return lenticularSweepTarget;
-}
-
-const float *LenticularCalibrateValues() {
-	return lenticularValues;
-}
-
-static void LenticularCalibrateApply(const ShaderInfo *shaderInfo, float *setting) {
-	// One set of numbers drives the weave, the colours, the difference and the stripe tests, so what the stripes
-	// measure carries straight over to the weave. A shader with no lens pitch of its own (the difference test)
-	// must not seed them, or the pitch lands at zero and the weave divides away.
-	if (!lenticularSeeded && shaderInfo->settings[0].value > 0.0f) {
-		for (int i = 0; i < 4; i++) {
-			lenticularValues[i] = shaderInfo->settings[i].value;
-		}
-		lenticularSweepTarget = 2;
-		lenticularSeeded = true;
-	}
-	if (lenticularValues[0] <= 0.0f) {
-		lenticularValues[0] = 4.0f;
-	}
-	memcpy(setting, lenticularValues, sizeof(lenticularValues));
-}
-
 void PresentationCommon::CalculatePostShaderUniforms(int bufferWidth, int bufferHeight, int targetWidth, int targetHeight, const ShaderInfo *shaderInfo, PostShaderUniforms *uniforms) const {
 	float u_delta = 1.0f / bufferWidth;
 	float v_delta = 1.0f / bufferHeight;
@@ -509,10 +402,6 @@ void PresentationCommon::CalculatePostShaderUniforms(int bufferWidth, int buffer
 	uniforms->setting[1] = GetShaderSettingValue(shaderInfo, 1, "SettingCurrentValue2");
 	uniforms->setting[2] = GetShaderSettingValue(shaderInfo, 2, "SettingCurrentValue3");
 	uniforms->setting[3] = GetShaderSettingValue(shaderInfo, 3, "SettingCurrentValue4");
-	if (shaderInfo->section == "Lenticular" || shaderInfo->section == "LenticularTest" || shaderInfo->section == "LenticularDiff" ||
-		shaderInfo->section == "LenticularStripesX" || shaderInfo->section == "LenticularStripesY") {
-		LenticularCalibrateApply(shaderInfo, uniforms->setting);
-	}
 }
 
 static std::string ReadShaderSrc(const Path &filename) {
@@ -1197,7 +1086,6 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	// which the per-eye chain needs. It runs the combining shader only, without the post shader.
 	stereoPostShader_ = useStereo && GetStereoOutputLayout() != StereoOutputLayout::None && usePostShader_ &&
 		previousFramebuffers_.empty() && !UseCardboard(config) && !ShaderLanguageIsOpenGL(lang_) &&
-		GetStereoOutputLayout() != StereoOutputLayout::Lenticular &&
 		!(flags & (OutputFlags::RB_SWIZZLE | OutputFlags::NO_POST_SHADER));
 	FRect eyeRects[2];
 	if (stereoPostShader_) {
@@ -1680,7 +1568,7 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 	// only one eye in it, so it cannot be split, but dropping the whole output to one unsplit image
 	// leaves each eye looking at half a picture. Show the one picture inside each eye instead.
 	const bool monoStereo = WantStereoPresentation() && !useStereo && !vrStereo && !stereoPostShader &&
-		GetStereoOutputLayout() != StereoOutputLayout::None && GetStereoOutputLayout() != StereoOutputLayout::Lenticular &&
+		GetStereoOutputLayout() != StereoOutputLayout::None &&
 		(srcFramebuffer_ || srcTexture_);
 	static bool lastMonoStereo = false;
 	if (monoStereo != lastMonoStereo) {

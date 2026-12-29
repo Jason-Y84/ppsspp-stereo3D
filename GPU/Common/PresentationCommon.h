@@ -82,31 +82,19 @@ void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, fl
 // On the primary output.
 void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, float origW, float origH, const FRect &frame, int rotation);
 // Which way the stereo output shader splits the pair. None is a shader that combines the eyes into one
-// picture (anaglyph and the like); the two halves then stay inside the 480x272 picture. Lenticular weaves
-// the eyes per subpixel for a naked-eye panel, so it is also one picture, but one that carries both eyes.
+// picture (anaglyph and the like); the two halves then stay inside the 480x272 picture.
 enum class StereoOutputLayout {
 	None,
 	SideBySide,
 	TopAndBottom,
-	Lenticular,
 };
 StereoOutputLayout GetStereoOutputLayout();
 // Where each eye's copy of the UI goes when the game is in stereo: the picture area of the output split
 // in two along that axis, in dp (pixels times the dp scale). Returns 2, or 1 for a combining shader, whose
 // pair is one picture and keeps a single copy of the UI.
 int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, float dpScaleX, float dpScaleY, Bounds *views, bool *keepEyeAspect);
-// Lenticular panel calibration, temporary: the lens numbers belong to the glass, so the shader defaults are
-// fitted live from the letterbox taps and a value stored by an earlier attempt does not override them.
-void LenticularCalibrateStep(int setting, float step);
-void LenticularCalibrateToggleSweep();
-bool LenticularCalibrateSweepFrame();
-int LenticularCalibrateSweepTarget();
-void LenticularCalibrateCycleTarget();
-const char *LenticularCalibrateTargetName();
-const float *LenticularCalibrateValues();
 
-namespace Draw {
-class Buffer;
+namespace Draw {class Buffer;
 class DrawContext;
 class Framebuffer;
 class Pipeline;
