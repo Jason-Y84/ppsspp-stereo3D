@@ -258,13 +258,7 @@ static void CalculateCardboardEyeRects(const DisplayLayoutConfig &config, const 
 // A half-width pair whose eyes are meant to fill the screen (see fill below) keeps no aspect at all: it
 // covers the frame, so every screen shape sees both eyes edge to edge.
 static FRect StereoPictureRect(const DisplayLayoutConfig &config, const OutputParams &output, const FRect &frame, float srcW, float srcH, StereoOutputLayout layout, bool fill) {
-	if (fill) {
-		return frame;
-	}
-	// Full-width side-by-side is two whole 16:9 pictures, so the stretch setting can't squash them into the
-	// frame: only a 32:9 output shows all of them, and the rest letterbox. Top-and-bottom has an axis to
-	// spare, so it still stretches.
-	if (config.bDisplayStretch && layout == StereoOutputLayout::TopAndBottom) {
+	if (config.bDisplayStretch || fill) {
 		return frame;
 	}
 	// The weave is made from the whole picture, and both eyes fill the same rect, so there is nothing to
