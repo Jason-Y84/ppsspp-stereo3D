@@ -1031,8 +1031,6 @@ static constexpr ConfigSetting graphicsSettings[] = {
 	ConfigSetting("StereoConvergencePresetIndex", SETTING(g_Config, iStereoConvergencePresetIndex), 0, CfgFlag::DONT_SAVE),
 	ConfigSetting("StereoSwapEyes", SETTING(g_Config, bStereoSwapEyes), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Stereo swap eyes"),
-	ConfigSetting("StereoFullWidth", SETTING(g_Config, bStereoFullWidth), false, CfgFlag::PER_GAME)
-		.Label(I18NCat::GRAPHICS, "Stereo full-width output"),
 	ConfigSetting("StereoToMonoShader", SETTING(g_Config, sStereoToMonoShader), "SideBySide", CfgFlag::PER_GAME),
 	// Read before the new settings, which use them as defaults.
 	ConfigSetting("FrameRate", SETTING(g_Config, iLegacyFpsLimit1), 0, CfgFlag::PER_GAME | CfgFlag::DONT_SAVE),

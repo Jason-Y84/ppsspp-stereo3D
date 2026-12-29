@@ -287,7 +287,7 @@ static bool StereoPairFillsOutput(StereoOutputLayout layout, bool fullWidth) {
 // Each eye keeps a whole 16:9 picture of its own, so the pair is 2x16:9 wide and only a 32:9 screen
 // shows all of it. Everything else letterboxes it, and the UI has to be laid out in the same band.
 bool StereoPairIsFullWidth() {
-	return g_Config.bStereoFullWidth || g_Config.sStereoToMonoShader == "SideBySideFull";
+	return g_Config.sStereoToMonoShader == "SideBySideFull";
 }
 
 int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, float dpScaleX, float dpScaleY, Bounds *views, bool *keepEyeAspect) {

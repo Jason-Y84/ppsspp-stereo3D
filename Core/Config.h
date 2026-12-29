@@ -453,9 +453,6 @@ public:
 	std::string sStereoConvergencePresets;
 	int iStereoConvergencePresetIndex;
 	bool bStereoSwapEyes;
-	// Lay the eyes out at full resolution in one frame (32:9 for side-by-side) rather than
-	// squeezing each into half a normal frame. AR glasses need this.
-	bool bStereoFullWidth;
 	// There can only be one, unlike regular post shaders.
 	std::string sStereoToMonoShader;
 
