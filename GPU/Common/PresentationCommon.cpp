@@ -393,7 +393,7 @@ static float GetShaderSettingValue(const ShaderInfo *shaderInfo, int i, const ch
 // Temporary: the lenticular panel's lens pitch, slant, phase and eye shift describe the glass, and are being
 // fitted on the device, so the shader's defaults stay authoritative (a value stored by an earlier attempt
 // would otherwise win) and the letterbox taps move these.
-static std::string lenticularGroup;
+static bool lenticularSeeded = false;
 static bool lenticularSweeping = false;
 static int lenticularSweepTarget = 2;
 static float lenticularValues[4];
@@ -411,7 +411,7 @@ void LenticularCalibrateCycleTarget() {
 
 const char *LenticularCalibrateTargetName() {
 	if (lenticularSweepTarget == 0) {
-		return lenticularGroup == "stripes" ? "sweeping stripe period" : "sweeping pitch";
+		return "sweeping lens pitch";
 	}
 	if (lenticularSweepTarget == 1) {
 		return "sweeping slant";
@@ -430,7 +430,7 @@ bool LenticularCalibrateSweepFrame() {
 	if (lenticularSweepTarget == 0) {
 		// The stripe tests sweep the stripe period instead: where it matches the lens pitch the whole panel
 		// goes one flat tone, which measures the pitch rather than guessing it.
-		lenticularValues[0] += lenticularGroup == "stripes" ? 0.002f : 0.0004f;
+		lenticularValues[0] += 0.0004f;
 		if (lenticularValues[0] > 6.0f) {
 			lenticularValues[0] = 2.0f;
 		}
@@ -464,18 +464,18 @@ const float *LenticularCalibrateValues() {
 }
 
 static void LenticularCalibrateApply(const ShaderInfo *shaderInfo, float *setting) {
-	// The weave, the colours and the difference all run off one set of numbers, so switching between them keeps
-	// the calibration; only the stripe tests, which measure the pitch, start again.
-	const std::string group = shaderInfo->section.find("Stripes") != std::string::npos ? "stripes" : "weave";
-	if (lenticularGroup != group) {
+	// One set of numbers drives the weave, the colours, the difference and the stripe tests, so what the stripes
+	// measure carries straight over to the weave. A shader with no lens pitch of its own (the difference test)
+	// must not seed them, or the pitch lands at zero and the weave divides away.
+	if (!lenticularSeeded && shaderInfo->settings[0].value > 0.0f) {
 		for (int i = 0; i < 4; i++) {
 			lenticularValues[i] = shaderInfo->settings[i].value;
 		}
-		lenticularGroup = group;
-		lenticularSweepTarget = group == "stripes" ? 0 : 2;
-		if (lenticularValues[0] <= 0.0f) {
-			lenticularValues[0] = 4.0f;
-		}
+		lenticularSweepTarget = 2;
+		lenticularSeeded = true;
+	}
+	if (lenticularValues[0] <= 0.0f) {
+		lenticularValues[0] = 4.0f;
 	}
 	memcpy(setting, lenticularValues, sizeof(lenticularValues));
 }
