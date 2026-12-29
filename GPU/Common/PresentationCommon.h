@@ -101,6 +101,8 @@ void LenticularCalibrateStep(int setting, float step);
 void LenticularCalibrateToggleSweep();
 bool LenticularCalibrateSweepFrame();
 int LenticularCalibrateSweepTarget();
+void LenticularCalibrateCycleTarget();
+const char *LenticularCalibrateTargetName();
 const float *LenticularCalibrateValues();
 
 namespace Draw {

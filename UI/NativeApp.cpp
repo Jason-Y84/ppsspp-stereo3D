@@ -1896,11 +1896,18 @@ static bool LenticularCalibrationTouch(const TouchInput &touch) {
 	}
 	const bool down = touch.x < bounds.x + bounds.w * 0.5f;
 	if (touch.y < bounds.y + bar) {
-		LenticularCalibrateStep(0, down ? -0.0005f : 0.0005f);
+		// The middle third of the top bar picks which number the sweep moves: the lens pitch, the slant of the
+		// lens array, or the phase. The ends still step the pitch by hand.
+		const float third = bounds.w / 3.0f;
+		if (touch.x > bounds.x + third && touch.x < bounds.x + 2.0f * third) {
+			LenticularCalibrateCycleTarget();
+		} else {
+			LenticularCalibrateStep(0, down ? -0.0005f : 0.0005f);
+		}
 	} else if (touch.y > bounds.y + bounds.h - bar) {
-		// The middle third starts and stops a slow sweep of the phase, which is the one number that cannot
-		// be fitted off the device: it is a whole lens period wide, and half a period of error is exactly
-		// the phase where each eye sees half of the other's columns.
+		// The middle third starts and stops the sweep of whichever number the top bar selected. The sweep is the
+		// only way to find the slant and the phase: they cannot be fitted off the device, and being half a lens
+		// period out is exactly the setting where each eye sees half of the other's columns.
 		const float third = bounds.w / 3.0f;
 		if (touch.x < bounds.x + third) {
 			LenticularCalibrateStep(2, -0.02f);
@@ -1914,8 +1921,8 @@ static bool LenticularCalibrationTouch(const TouchInput &touch) {
 	}
 
 	const float *values = LenticularCalibrateValues();
-	g_OSD.Show(OSDType::MESSAGE_INFO, StringFromFormat("pitch %.4f  slant %.5f  phase %.3f  shift %.1f",
-		values[0], values[1], values[2], values[3]), "", 3.0f);
+	g_OSD.Show(OSDType::MESSAGE_INFO, StringFromFormat("%s  pitch %.4f  slant %.5f  phase %.3f",
+		LenticularCalibrateTargetName(), values[0], values[1], values[2]), "", 3.0f);
 	return true;
 }
 

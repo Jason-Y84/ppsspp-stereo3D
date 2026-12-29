@@ -393,7 +393,7 @@ static float GetShaderSettingValue(const ShaderInfo *shaderInfo, int i, const ch
 // Temporary: the lenticular panel's lens pitch, slant, phase and eye shift describe the glass, and are being
 // fitted on the device, so the shader's defaults stay authoritative (a value stored by an earlier attempt
 // would otherwise win) and the letterbox taps move these.
-static std::string lenticularSeededFor;
+static std::string lenticularGroup;
 static bool lenticularSweeping = false;
 static int lenticularSweepTarget = 2;
 static float lenticularValues[4];
@@ -403,6 +403,20 @@ void LenticularCalibrateStep(int setting, float step) {
 		return;
 	}
 	lenticularValues[setting] += step;
+}
+
+void LenticularCalibrateCycleTarget() {
+	lenticularSweepTarget = (lenticularSweepTarget + 1) % 3;
+}
+
+const char *LenticularCalibrateTargetName() {
+	if (lenticularSweepTarget == 0) {
+		return lenticularGroup == "stripes" ? "sweeping stripe period" : "sweeping pitch";
+	}
+	if (lenticularSweepTarget == 1) {
+		return "sweeping slant";
+	}
+	return "sweeping phase";
 }
 
 void LenticularCalibrateToggleSweep() {
@@ -416,15 +430,24 @@ bool LenticularCalibrateSweepFrame() {
 	if (lenticularSweepTarget == 0) {
 		// The stripe tests sweep the stripe period instead: where it matches the lens pitch the whole panel
 		// goes one flat tone, which measures the pitch rather than guessing it.
-		lenticularValues[0] += 0.002f;
-		if (lenticularValues[0] > 5.0f) {
-			lenticularValues[0] = 3.0f;
+		lenticularValues[0] += lenticularGroup == "stripes" ? 0.002f : 0.0004f;
+		if (lenticularValues[0] > 6.0f) {
+			lenticularValues[0] = 2.0f;
+		}
+		return true;
+	}
+	if (lenticularSweepTarget == 1) {
+		// The slant is a whole lens period over about a hundred rows, and a wrong one leaves the picture banded
+		// from top to bottom: the bands close up where it matches.
+		lenticularValues[1] += 0.0004f;
+		if (lenticularValues[1] > 0.2f) {
+			lenticularValues[1] = -0.2f;
 		}
 		return true;
 	}
 	// A whole lens period takes about eight seconds, slow enough to stop on the phase where the panel
 	// separates the eyes, and to read the number off once stopped.
-	const float pitch = lenticularValues[0] > 0.0f ? lenticularValues[0] : 3.7885f;
+	const float pitch = lenticularValues[0] > 0.0f ? lenticularValues[0] : 4.0f;
 	lenticularValues[2] += 0.008f;
 	if (lenticularValues[2] >= pitch) {
 		lenticularValues[2] -= pitch;
@@ -441,16 +464,17 @@ const float *LenticularCalibrateValues() {
 }
 
 static void LenticularCalibrateApply(const ShaderInfo *shaderInfo, float *setting) {
-	if (lenticularSeededFor != shaderInfo->section) {
-		// Each shader has its own defaults, so they are taken per section: seeding once for all of them let a
-		// section without settings leave the pitch at zero, which divided the weave away.
+	// The weave, the colours and the difference all run off one set of numbers, so switching between them keeps
+	// the calibration; only the stripe tests, which measure the pitch, start again.
+	const std::string group = shaderInfo->section.find("Stripes") != std::string::npos ? "stripes" : "weave";
+	if (lenticularGroup != group) {
 		for (int i = 0; i < 4; i++) {
 			lenticularValues[i] = shaderInfo->settings[i].value;
 		}
-		lenticularSeededFor = shaderInfo->section;
-		lenticularSweepTarget = shaderInfo->section.find("Stripes") != std::string::npos ? 0 : 2;
+		lenticularGroup = group;
+		lenticularSweepTarget = group == "stripes" ? 0 : 2;
 		if (lenticularValues[0] <= 0.0f) {
-			lenticularValues[0] = 3.7885f;
+			lenticularValues[0] = 4.0f;
 		}
 	}
 	memcpy(setting, lenticularValues, sizeof(lenticularValues));
