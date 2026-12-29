@@ -1454,6 +1454,15 @@ static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph, boo
 	*view0 = eyes[0];
 	*view1 = eyes[1];
 	*keepAspect = keepEyeAspect;
+	if (views > 1) {
+		// The two copies together cover the picture, and it is that rect a touch is mapped through, so it has
+		// to follow the pair: a half-width pair fills the screen, where the mono picture leaves bars.
+		const float x0 = std::min(eyes[0].x, eyes[1].x);
+		const float y0 = std::min(eyes[0].y, eyes[1].y);
+		const float x1 = std::max(eyes[0].x + eyes[0].w, eyes[1].x + eyes[1].w);
+		const float y1 = std::max(eyes[0].y + eyes[0].h, eyes[1].y + eyes[1].h);
+		*picture = Bounds(x0, y0, x1 - x0, y1 - y0);
+	}
 
 	LogStereoUIViews(views, *view0, keepEyeAspect);
 	return views;
