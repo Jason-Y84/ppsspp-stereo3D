@@ -89,6 +89,9 @@ enum class StereoOutputLayout {
 	TopAndBottom,
 };
 StereoOutputLayout GetStereoOutputLayout();
+// True when each eye gets a whole 16:9 picture of its own, so the pair is 2x16:9 wide and anything
+// narrower than that letterboxes it.
+bool StereoPairIsFullWidth();
 // Where each eye's copy of the UI goes when the game is in stereo: the picture area of the output split
 // in two along that axis, in dp (pixels times the dp scale). Returns 2, or 1 for a combining shader, whose
 // pair is one picture and keeps a single copy of the UI.

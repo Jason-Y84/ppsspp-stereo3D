@@ -280,6 +280,12 @@ static bool StereoPairFillsOutput(StereoOutputLayout layout, bool fullWidth) {
 	return layout == StereoOutputLayout::SideBySide && !fullWidth && !IsVREnabled();
 }
 
+// Each eye keeps a whole 16:9 picture of its own, so the pair is 2x16:9 wide and only a 32:9 screen
+// shows all of it. Everything else letterboxes it, and the UI has to be laid out in the same band.
+bool StereoPairIsFullWidth() {
+	return g_Config.bStereoFullWidth || g_Config.sStereoToMonoShader == "SideBySideFull";
+}
+
 int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams &output, float dpScaleX, float dpScaleY, Bounds *views, bool *keepEyeAspect) {
 	*keepEyeAspect = false;
 	// Cardboard places the two eyes itself, at rects the size and shift settings move, so the UI goes into
@@ -306,7 +312,7 @@ int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams
 	// full-width layout gives each half a whole eye; a half-width pair keeps each eye inside 480x272.
 	FRect area;
 	{
-		const bool fullWidth = g_Config.bStereoFullWidth || g_Config.sStereoToMonoShader == "SideBySideFull";
+		const bool fullWidth = StereoPairIsFullWidth();
 		float srcW = 480.0f;
 		float srcH = 272.0f;
 		if (fullWidth) {
@@ -1041,7 +1047,7 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	// letterboxed picture the same size it has without stereo.
 	const StereoOutputLayout stereoLayout = GetStereoOutputLayout();
 	const bool stereoWanted = WantStereoPresentation() && !UseCardboard(config) && stereoLayout != StereoOutputLayout::None;
-	bool fullWidthStereo = stereoWanted && (g_Config.bStereoFullWidth || g_Config.sStereoToMonoShader == "SideBySideFull");
+	bool fullWidthStereo = stereoWanted && StereoPairIsFullWidth();
 	float srcW = 480.0f;
 	float srcH = 272.0f;
 	if (fullWidthStereo) {

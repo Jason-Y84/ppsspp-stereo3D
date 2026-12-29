@@ -1398,19 +1398,10 @@ static void LogStereoUIViews(int views, const Bounds &view0, bool keepEyeAspect)
 // game picture has there, so the UI matches it whether the game is laid out full-width or not. A combining
 // stereo shader (anaglyph) is one picture that both eyes read, so there is nothing to split: it keeps the
 // single copy, drawn through that colour split, which is what *anaglyph reports.
-static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph, bool *keepAspect, Bounds *picture) {
+static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph, bool *keepAspect) {
 	*anaglyph = false;
 	*keepAspect = false;
 	const DisplayLayoutConfig &config = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
-	// The rect the picture is drawn in: what the UI is laid out on, and what a touch is mapped through,
-	// so tapping a menu item lands where it does with no stereo.
-	{
-		const FRect frame = GetScreenFrame(config.bIgnoreScreenInsets, PrimaryOutputParams(g_display.pixel_xres, g_display.pixel_yres));
-		FRect rect;
-		CalculateDisplayOutputRect(config, &rect, 480.0f, 272.0f, frame, (int)g_display.rotation);
-		*picture = Bounds(rect.x * g_display.dpi_scale_x, rect.y * g_display.dpi_scale_y,
-			rect.w * g_display.dpi_scale_x, rect.h * g_display.dpi_scale_y);
-	}
 	if (IsVREnabled()) {
 		// The big screen's pair is one layer with each eye's picture in half of it, so the UI follows the
 		// split the phone's stereo output makes: one copy squeezed into each half, over that eye's picture.
@@ -1425,7 +1416,7 @@ static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph, boo
 		LogStereoUIViews(2, *view0, false);
 		return 2;
 	}
-	if (!g_Config.bStereoRendering || !g_Config.bStereoUI)
+	if (!g_Config.bStereoRendering)
 		return 1;
 	// Same requirement as the stereo rendering itself.
 	if (!g_draw || !g_draw->GetDeviceCaps().multiViewSupported)
@@ -1433,6 +1424,12 @@ static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph, boo
 	// With the game on a second display, this screen only has the menus, and they're only read here, so they
 	// stay whole instead of being split between the eyes.
 	if (g_screenManager && g_screenManager->FindOutput(OutputRole::Game))
+		return 1;
+
+	// A pair that fills the screen needs no split: one copy covers it exactly, as it does without stereo.
+	// A full-width pair letterboxes instead, and one copy would run out over the bars the picture leaves,
+	// so the menus go into the two 16:9 pictures the game has, whether or not the stereo UI setting is on.
+	if (!g_Config.bStereoUI && (GetStereoOutputLayout() == StereoOutputLayout::None || !StereoPairIsFullWidth()))
 		return 1;
 
 	// An anaglyph output keeps the pair inside one picture, so there are no halves to lay the UI out in. It
@@ -1454,15 +1451,6 @@ static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph, boo
 	*view0 = eyes[0];
 	*view1 = eyes[1];
 	*keepAspect = keepEyeAspect;
-	if (views > 1) {
-		// The two copies together cover the picture, and it is that rect a touch is mapped through, so it has
-		// to follow the pair: a half-width pair fills the screen, where the mono picture leaves bars.
-		const float x0 = std::min(eyes[0].x, eyes[1].x);
-		const float y0 = std::min(eyes[0].y, eyes[1].y);
-		const float x1 = std::max(eyes[0].x + eyes[0].w, eyes[1].x + eyes[1].w);
-		const float y1 = std::max(eyes[0].y + eyes[0].h, eyes[1].y + eyes[1].h);
-		*picture = Bounds(x0, y0, x1 - x0, y1 - y0);
-	}
 
 	LogStereoUIViews(views, *view0, keepEyeAspect);
 	return views;
@@ -1569,12 +1557,11 @@ void NativeFrame(GraphicsContext *graphicsContext) {
 	g_draw->BeginFrame(debugFlags);
 
 	// Stereoscopic output puts one eye's image in each half of the output, so the UI follows it.
-	Bounds view0, view1, picture;
+	Bounds view0, view1;
 	bool anaglyph;
 	bool keepAspect;
-	const int views = StereoscopicUIViews(&view0, &view1, &anaglyph, &keepAspect, &picture);
+	const int views = StereoscopicUIViews(&view0, &view1, &anaglyph, &keepAspect);
 	g_screenManager->SetUIStereoViews(views, view0, view1, keepAspect);
-	g_screenManager->SetUIPictureBounds(picture);
 	g_screenManager->SetUIAnaglyph(anaglyph);
 
 	g_screenManager->ProcessScreenSwitches();

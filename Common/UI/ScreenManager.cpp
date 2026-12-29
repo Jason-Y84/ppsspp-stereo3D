@@ -103,13 +103,23 @@ void ScreenManager::ProcessInputEvent(const QueuedEvent &event) {
 	case QueuedEventType::TOUCH:
 	{
 		TouchInput touch = event.touch;
-		// A display that combines the two eyes (a lenticular screen, a headset) shows each menu item
-		// exactly where it is with no stereo, so a touch is mapped through the picture's own rect rather
-		// than through the half of it that the tapped eye's copy was drawn in. Otherwise a tap has to be
-		// moved towards the middle of its half to land on the item it looks like it is on.
-		if (uiStereoViews_ > 1 && !(touch.flags & TouchInputFlags::RELEASE_ALL) && uiPictureBounds_.w > 1.0f && uiPictureBounds_.h > 1.0f) {
-			touch.x = (touch.x - uiPictureBounds_.x) * g_display.dp_xres / uiPictureBounds_.w;
-			touch.y = (touch.y - uiPictureBounds_.y) * g_display.dp_yres / uiPictureBounds_.h;
+		// Each copy holds the whole UI, squeezed or fitted into its eye, so a touch is mapped through the
+		// copy it landed in. That puts it on the item it looks like it is on, whichever eye is showing it,
+		// and it holds whether the pair fills the screen or is letterboxed into two 16:9 pictures.
+		if (uiStereoViews_ > 1 && !(touch.flags & TouchInputFlags::RELEASE_ALL)) {
+			int view = 0;
+			for (int i = uiStereoViews_ - 1; i >= 0; i--) {
+				const Bounds &eye = uiViewBounds_[i];
+				if (touch.x >= eye.x && touch.x < eye.x + eye.w && touch.y >= eye.y && touch.y < eye.y + eye.h) {
+					view = i;
+					break;
+				}
+			}
+			const Bounds content = UIViewContent(view);
+			if (content.w > 1.0f && content.h > 1.0f) {
+				touch.x = (touch.x - content.x) * g_display.dp_xres / content.w;
+				touch.y = (touch.y - content.y) * g_display.dp_yres / content.h;
+			}
 		}
 		// Send release all events to every screen layer.
 		if (touch.flags & TouchInputFlags::RELEASE_ALL) {
@@ -538,6 +548,7 @@ ScreenRenderFlags ScreenManager::Render(std::function<void()> afterPreRender) {
 		}
 
 		getUIContext()->Flush();
+
 		if (uiAnaglyph_) {
 			// Anything drawn after this, like the mouse cursor, is not part of the menus.
 			getUIContext()->SetAnaglyphUI(false);
