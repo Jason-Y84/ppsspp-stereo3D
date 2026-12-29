@@ -458,9 +458,6 @@ public:
 	bool bStereoFullWidth;
 	// There can only be one, unlike regular post shaders.
 	std::string sStereoToMonoShader;
-	// Draw the menus and overlays once per eye too, instead of a single copy across the middle of the
-	// output, so they can be used with the glasses on.
-	bool bStereoUI;
 
 	bool bShaderChainRequires60FPS;
 	std::string sTextureShaderName;

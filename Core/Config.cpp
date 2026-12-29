@@ -1034,8 +1034,6 @@ static constexpr ConfigSetting graphicsSettings[] = {
 	ConfigSetting("StereoFullWidth", SETTING(g_Config, bStereoFullWidth), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Stereo full-width output"),
 	ConfigSetting("StereoToMonoShader", SETTING(g_Config, sStereoToMonoShader), "SideBySide", CfgFlag::PER_GAME),
-	ConfigSetting("StereoUI", SETTING(g_Config, bStereoUI), false, CfgFlag::DEFAULT)
-		.Label(I18NCat::GRAPHICS, "Stereo UI (one copy per eye)"),
 	// Read before the new settings, which use them as defaults.
 	ConfigSetting("FrameRate", SETTING(g_Config, iLegacyFpsLimit1), 0, CfgFlag::PER_GAME | CfgFlag::DONT_SAVE),
 	ConfigSetting("FrameRate2", SETTING(g_Config, iLegacyFpsLimit2), -1, CfgFlag::PER_GAME | CfgFlag::DONT_SAVE),

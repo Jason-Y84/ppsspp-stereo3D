@@ -1426,12 +1426,6 @@ static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph, boo
 	if (g_screenManager && g_screenManager->FindOutput(OutputRole::Game))
 		return 1;
 
-	// A pair that fills the screen needs no split: one copy covers it exactly, as it does without stereo.
-	// A full-width pair letterboxes instead, and one copy would run out over the bars the picture leaves,
-	// so the menus go into the two 16:9 pictures the game has, whether or not the stereo UI setting is on.
-	if (!g_Config.bStereoUI && (GetStereoOutputLayout() == StereoOutputLayout::None || !StereoPairIsFullWidth()))
-		return 1;
-
 	// An anaglyph output keeps the pair inside one picture, so there are no halves to lay the UI out in. It
 	// stays a single copy where it is, drawn through the same colour split the stereo shader makes, which
 	// is what *anaglyph reports.
@@ -1442,6 +1436,9 @@ static int StereoscopicUIViews(Bounds *view0, Bounds *view1, bool *anaglyph, boo
 		INFO_LOG(Log::G3D, "Stereo UI views: anaglyph, one copy split into red and cyan");
 		return 1;
 	}
+	// Every other stereo layout puts one eye in each half of the output, so the menus go there too, one copy
+	// per eye: as one copy they would be cut in half between the eyes, and with a full-width pair they would
+	// also run out over the bars the picture leaves.
 
 	// Where each eye's copy of the UI goes, in dp.
 	Bounds eyes[2];

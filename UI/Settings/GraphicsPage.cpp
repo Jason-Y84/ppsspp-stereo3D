@@ -486,8 +486,6 @@ void BuildGraphicsSettings(SettingsPage *page) {
 			return presets;
 		}).EnabledFunc(stereoWanted);
 		page->Setting(&g_Config.bStereoSwapEyes).Enabled(&g_Config.bStereoRendering);
-		// Global, and left enabled so it can be turned on before stereo is, in the main menu.
-		page->Setting(&g_Config.bStereoUI);
 	}
 
 	DisplayLayoutConfig &config = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
