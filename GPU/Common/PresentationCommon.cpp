@@ -250,38 +250,17 @@ StereoOutputLayout GetStereoOutputLayout() {
 
 static void CalculateCardboardEyeRects(const DisplayLayoutConfig &config, const OutputParams &output, FRect *eyes);
 
-// A display that sends one half of the screen to each eye halves the screen itself. A margin along the
-// split puts one eye's copy a little further in than the other's, and what should lie flat on the screen
-// then reads as sunk behind it. So the pair fills the screen along the split: sideways for side-by-side,
-// down the middle for top-and-bottom. The other axis keeps the aspect, so nothing is stretched unless the
-// stretch setting asks for it, and a picture taller than the screen is cropped rather than shrunk.
-// A half-width pair whose eyes are meant to fill the screen (see fill below) keeps no aspect at all: it
-// covers the frame, so every screen shape sees both eyes edge to edge.
-static FRect StereoPictureRect(const DisplayLayoutConfig &config, const OutputParams &output, const FRect &frame, float srcW, float srcH, StereoOutputLayout layout, bool fill) {
-	if (config.bDisplayStretch || fill) {
-		return frame;
-	}
-	// The weave is made from the whole picture, and both eyes fill the same rect, so there is nothing to
-	// split. It keeps the game's shape (the same fit side-by-side gets), and the panel weaves the bars too.
-	if (layout == StereoOutputLayout::TopAndBottom) {
-		const float w = frame.h * (srcW / srcH);
-		return FRect{frame.x + (frame.w - w) * 0.5f, frame.y, w, frame.h};
-	}
-	const float h = frame.w * (srcH / srcW);
-	// About 32:9 or wider (AR glasses, a 32:9 panel) is where the pair fills the frame as it is.
-	if (h >= frame.h) {
-		return frame;
-	}
-	return FRect{frame.x, frame.y + (frame.h - h) * 0.5f, frame.w, h};
-}
-
-// Half-width side-by-side fills the output, whatever shape it is: each eye takes exactly half the screen,
-// so a 16:9, 16:10, 3:2 or 4:3 panel is covered edge to edge. Full-width side-by-side instead lays the
-// pair out as two 16:9 pictures, so each eye sees the whole game at its own shape: a 32:9 output (AR
-// glasses) fills exactly, and anything narrower gets bars. VR keeps the letterbox for both, since its
-// screen isn't the one the mode was picked for.
-static bool StereoPairFillsOutput(StereoOutputLayout layout, bool fullWidth) {
-	return layout == StereoOutputLayout::SideBySide && !fullWidth && !IsVREnabled();
+// The pair keeps the game's shape, so no screen shape ever stretches it: each eye stays 16:9 and the pair is
+// two of those side by side (or stacked), which fills a screen of that shape and letterboxes every other. The
+// stretch setting only governs a single picture; forcing it on the pair would flatten each eye on a screen
+// that isn't the pair's shape.
+static FRect StereoPictureRect(const FRect &frame, float srcW, float srcH) {
+	const float byWidth = frame.w / srcW;
+	const float byHeight = frame.h / srcH;
+	const float scale = byWidth < byHeight ? byWidth : byHeight;
+	const float w = srcW * scale;
+	const float h = srcH * scale;
+	return FRect{frame.x + (frame.w - w) * 0.5f, frame.y + (frame.h - h) * 0.5f, w, h};
 }
 
 // Each eye keeps a whole 16:9 picture of its own, so the pair is 2x16:9 wide and only a 32:9 screen
@@ -316,10 +295,9 @@ int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams
 	// full-width layout gives each half a whole eye; a half-width pair keeps each eye inside 480x272.
 	FRect area;
 	{
-		const bool fullWidth = StereoPairIsFullWidth();
 		float srcW = 480.0f;
 		float srcH = 272.0f;
-		if (fullWidth) {
+		if (StereoPairIsFullWidth()) {
 			if (layout == StereoOutputLayout::TopAndBottom) {
 				srcH *= 2.0f;
 			} else {
@@ -328,7 +306,7 @@ int CalculateStereoUIViews(const DisplayLayoutConfig &config, const OutputParams
 		}
 		// Same call the mono path makes, so the UI copies land exactly on the halves of the picture and a
 		// touch maps back to the position it would have with no stereo.
-		area = StereoPictureRect(config, output, GetScreenFrame(config.bIgnoreScreenInsets, output), srcW, srcH, layout, StereoPairFillsOutput(layout, fullWidth));
+		area = StereoPictureRect(GetScreenFrame(config.bIgnoreScreenInsets, output), srcW, srcH);
 	}
 	// The stereo shader puts one eye in each half of that.
 	if (layout == StereoOutputLayout::TopAndBottom) {
@@ -1055,8 +1033,9 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	float srcW = 480.0f;
 	float srcH = 272.0f;
 	if (fullWidthStereo) {
-		// The pair is laid out at its own shape (two 16:9 pictures), so a screen that isn't about 2x16:9
-		// wide letterboxes it instead of stretching each eye to fill its half.
+		// Full-width holds two whole eyes in the frame, so the pair is twice the game's width (or height).
+		// Half-width keeps the game's own 480x272 frame and squeezes the two eyes into it, so its pair has
+		// the game's shape and fills a 16:9 screen exactly.
 		if (stereoLayout == StereoOutputLayout::TopAndBottom) {
 			srcH *= 2.0f;
 		} else if (stereoLayout == StereoOutputLayout::SideBySide) {
@@ -1066,7 +1045,7 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	// A cutscene that arrives as one picture takes the same rect (see monoStereo below), so it fills what
 	// the game fills instead of leaving the bars the pair no longer has.
 	if (stereoWanted) {
-		rc_ = StereoPictureRect(config, output, frame, srcW, srcH, stereoLayout, StereoPairFillsOutput(stereoLayout, fullWidthStereo));
+		rc_ = StereoPictureRect(frame, srcW, srcH);
 	} else {
 		CalculateDisplayOutputRect(config, &rc_, srcW, srcH, frame, uvRotation, output.orientation);
 	}
